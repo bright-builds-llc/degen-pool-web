@@ -52,7 +52,8 @@ function Definitions() {
       <h2>Reading the dashboard</h2>
       <p>
         All readings are simulated. A new sample arrives every 15 seconds. Pausing freezes the feed while
-        the clock keeps running.
+        the clock keeps running. The orange waves move faster and glow brighter as the five-minute
+        estimate rises.
       </p>
       <dl>
         <dt>Pool hashrate</dt>
@@ -97,6 +98,7 @@ function Dashboard() {
   const timer = window.setInterval(update, 1000);
   onCleanup(() => clearInterval(timer));
   const points = createMemo(() => history(origin, tick(), range()));
+  const rateTH = createMemo(() => points()[points().length - 1].rate);
   const events = createMemo(() => latestShares(origin, tick()));
   const age = () => Math.floor((now() - origin - tick() * step) / 1000);
   let dialog!: HTMLDialogElement;
@@ -123,14 +125,11 @@ function Dashboard() {
   window.addEventListener("popstate", restore);
   onCleanup(() => window.removeEventListener("popstate", restore));
   const heading = () => (
-    <div class="heading">
-      <Energy />
-      <div>
-        <h1>{activity() ? "Pool activity" : "Pool overview"}</h1>
-        <div class="subtitle">
-          <Bitcoin size={16} /> Bitcoin solo mining <i /> {age() >= 60 ? "Data delayed · " : ""}Updated{" "}
-          {age() === 0 ? "just now" : `${age()}s ago`}
-        </div>
+    <div>
+      <h1>{activity() ? "Pool activity" : "Pool overview"}</h1>
+      <div class="subtitle">
+        <Bitcoin size={16} /> Bitcoin solo mining <i /> {age() >= 60 ? "Data delayed · " : ""}Updated{" "}
+        {age() === 0 ? "just now" : `${age()}s ago`}
       </div>
     </div>
   );
@@ -230,11 +229,10 @@ function Dashboard() {
         </div>
       </header>
       <main class="wrap">
-        <Show when={ambient()} fallback={heading()}>
-          <div class="horizon">
-            <Energy />
-          </div>
-        </Show>
+        <div classList={{ horizon: ambient(), heading: !ambient() }}>
+          <Energy rateTH={rateTH()} paused={paused() || story()} />
+          <Show when={!ambient()}>{heading()}</Show>
+        </div>
         <Show when={!activity()}>
           {chart()}
           {metrics()}
@@ -244,6 +242,7 @@ function Dashboard() {
       <Footer about={() => open(true)} />
       <dialog
         ref={dialog}
+        onClose={() => setStory(false)}
         aria-label={story() ? "About Degen Pool" : "Reading the dashboard"}
         onPointerDown={(e) => {
           if (e.target === dialog) dialog.close();
@@ -254,7 +253,7 @@ function Dashboard() {
             <X size={18} />
           </button>
           <Show when={story()} fallback={<Definitions />}>
-            <Story />
+            <Story rateTH={rateTH()} paused={paused()} />
           </Show>
         </div>
       </dialog>

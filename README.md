@@ -29,6 +29,8 @@ Use Bun 1.4.2 and Google Chrome for the browser checks. Run `bun install --froze
 
 The SolidJS UI uses native controls, SVG and canvas. This keeps the interactive chart and illustration self-contained. The application is [MIT licensed](LICENSE). The build embeds notices for dependencies and the Inter and Space Grotesk fonts.
 
+The orange background follows the current five-minute estimate in every view. Its speed and glow ease toward each reading, with the response capped outside 115–160 TH/s for the synthetic feed. Pausing freezes the artwork. With reduced motion enabled, only the brightness updates.
+
 The five-minute estimate and one-hour trend use the sum of the assigned difficulty of accepted shares multiplied by 2³² and divided by elapsed seconds. The simulation uses difficulty 131,072. The long views sample those windows at wider intervals. Worker counts and the best share since restart are illustrative.
 
 ## Publishing

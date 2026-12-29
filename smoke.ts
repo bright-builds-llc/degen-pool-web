@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import { preview } from "vite";
+
+// Compare rendered pixels over several display frames, including the interval
+// when the simulation and the OS motion preference each stop the animation.
+async function waveMoves(page: Page) {
+  return page.locator("main canvas.energy").evaluate(async (canvas: HTMLCanvasElement) => {
+    const before = canvas.toDataURL();
+    for (let frame = 0; frame < 12; frame++) {
+      await new Promise(requestAnimationFrame);
+    }
+    return before !== canvas.toDataURL();
+  });
+}
 
 const external = process.argv[2];
 const maybePreview = external
@@ -26,6 +38,14 @@ try {
     await page.getByText("Synthetic data", { exact: true }).waitFor();
     await page.getByRole("slider").waitFor();
     await checkWidth();
+    if (width === 1440) {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      assert.ok(await waveMoves(page), "Overview should flow");
+      await button("Pause simulation").click();
+      assert.equal(await waveMoves(page), false, "Pause should freeze the wave");
+      await button("Resume simulation").click();
+      assert.ok(await waveMoves(page), "Resume should restart the wave");
+    }
     await button("7D").click();
     await choose("Ambient");
     await page.locator(".ambient .chart").waitFor();
@@ -33,6 +53,14 @@ try {
     assert.equal(await button("7D").getAttribute("aria-pressed"), "true");
     assert.equal(await page.getByRole("table").count(), 0);
     await checkWidth();
+    if (width === 390) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.waitForFunction(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      assert.equal(await waveMoves(page), false, "Reduced motion should stop Ambient");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      assert.ok(await waveMoves(page), "Ambient should flow again");
+    }
     await page.reload();
     await page.locator(".ambient .chart").waitFor();
     await choose("Overview");
