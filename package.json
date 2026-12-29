@@ -11,7 +11,10 @@
     "build": "vite build",
     "preview:offline": "vite build && bun offline.ts",
     "test": "bun test",
-    "smoke": "bun smoke.ts"
+    "smoke": "bun smoke.ts",
+    "build:regtest": "vite build --mode regtest --outDir output/regtest",
+    "regtest": "bun run build:regtest && bun local-run.ts",
+    "regtest:verify": "bun run build:regtest && bun local-run.ts --verify"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",

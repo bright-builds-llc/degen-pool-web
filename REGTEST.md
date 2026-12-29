@@ -1,0 +1,33 @@
+# Local Hydrapool dashboard
+
+Run one disposable regtest pool on this machine and watch a CPU worker submit two strict shares. This is a **local test**. It never opens public mining, starts hardware, connects to AWS or pays real bitcoin.
+
+## Start from the sibling checkouts
+
+Use the Degen Pool web checkout alongside the Bright Builds `hydrapool-p1-port` and `bitaxe-turnstile-system` checkouts. The Hydrapool checkout must include the matching `scripts/p1/regtest.sh dashboard` changes. See its P1 README for Rust, Node, platform and tool requirements. The harness downloads the digest-pinned Bitcoin Core 31.1 archive on each run. Use Bun 1.4.2 and install Chrome for the automated check.
+
+From the web repository, prepare the local binary once and rebuild it whenever the pool source changes.
+
+```bash
+bun install --frozen-lockfile
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+(cd ../hydrapool-p1-port && cargo +1.91.1 build --locked --bin hydrapool)
+bun run regtest
+```
+
+If the build is in a separate target directory, set `CARGO_TARGET_DIR` to its absolute path or set `HYDRAPOOL_BINARY` to the local executable. Only use a trusted local build of this fork.
+
+Open [the local dashboard](http://127.0.0.1:5191/) after the terminal reports the strict control. The local build is in `output/regtest`. No query string, URL or cookie can enable the collector in the public build. `bun run dev` continues to show synthetic data.
+
+## What to expect
+
+- **Regtest · Strict** appears after a deliberate low share is rejected with zero accepted work. Difficulty scaling and the difficulty bypass are disabled. One Stratum connection mines two difficulty-one shares using six CPU threads. On regtest both also solve blocks. Each search can take minutes and varies with luck and hardware. The P1 verifier has a 30-minute deadline.
+- The browser polls every two seconds. Before the first acceptance it shows a collecting state until a complete five-minute window is available. A plotted point uses the increase in accepted difficulty times 2³² divided by observed seconds. The startup estimate is noisy and is not a CPU benchmark. The animation's local response has a midpoint of 10 MH/s.
+- Activity shows only aggregate readings from this run. A pool restart, counter reset or gap beyond ten seconds starts a new segment. A delayed feed freezes the artwork and retains the last reading. There are no per-worker details, fabricated share IDs, long-term history or synthetic fallback.
+- After both blocks, collection continues for six minutes to show work aging out. The harness then stops the local processes and removes its disposable state. Ctrl-C stops the local session early. Pausing the browser only freezes display updates.
+
+## Repeat the acceptance check
+
+Run `bun run regtest:verify` with the same binary. This starts a fresh pool, uses an ephemeral web port and drives a real Chrome tab. It checks the initial zero baseline, first confirmed block, rendered rate and Ambient display. It suspends sampling until the second block is confirmed on the same connection. The browser must show delayed data, then recover to two accepted shares without inventing a rate across the gap. Screenshots are saved under `output/playwright/regtest-*.png`.
+
+The local runner exposes only the compiled site and a read-only aggregate snapshot on loopback. The raw pool API is separate and includes private data. Never proxy it through a public website or publish raw logs.

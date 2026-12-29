@@ -86,7 +86,10 @@ export function Story(props: EnergyProps) {
         bit of wordplay.
       </p>
       <p>
-        Degen Pool is an independent Bitcoin solo mining pool project. This preview uses synthetic data.
+        Degen Pool is an independent Bitcoin solo mining pool project.{" "}
+        {import.meta.env.MODE === "regtest"
+          ? "This preview reads local regtest statistics."
+          : "This preview uses synthetic data."}{" "}
         Mining hasn't opened yet.
       </p>
     </>

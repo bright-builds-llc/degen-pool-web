@@ -8,13 +8,13 @@ import {
   Minimize2,
   Info,
 } from "lucide-solid";
-import { count, ranges, type Point, type Range } from "./feed";
+import { count, ranges, type Range } from "./feed";
 
 type ChartProps = {
   paused: boolean;
-  points: Point[];
-  range: Range;
-  change: (r: Range) => void;
+  points: { rate: number; time: number; shares: number; maybeWarming?: boolean; maybeTrend?: number }[];
+  maybeRegtest?: { unit: string; status: string };
+  maybeRange?: { value: Range; change: (r: Range) => void };
   about: () => void;
   local: boolean;
   toggleZone: () => void;
@@ -22,7 +22,8 @@ type ChartProps = {
 export function Chart(props: ChartProps) {
   const [bars, setBars] = createSignal(false);
   const [expanded, setExpanded] = createSignal(false);
-  const [showTrend, setShowTrend] = createSignal(true);
+  const [showTrend, setShowTrend] = createSignal(!props.maybeRegtest);
+  const unit = () => props.maybeRegtest?.unit ?? "TH/s";
   const [maybeSelected, pick] = createSignal<number>();
   const [width, setWidth] = createSignal(1000);
   let plot!: HTMLDivElement;
@@ -44,19 +45,28 @@ export function Chart(props: ChartProps) {
   const last = () => props.points[props.points.length - 1];
   const delta = () => (last().rate / props.points[0].rate - 1) * 100;
   const scale = createMemo(() => {
-    const rates = props.points.flatMap((p) => [p.rate, p.trend]);
+    const rates = props.points.flatMap((p) => [p.rate, p.maybeTrend ?? p.rate]);
+    if (props.maybeRegtest)
+      return { interval: Math.max(0.01, Math.ceil(Math.max(...rates) * 30) / 100), low: 0 };
     const min = Math.min(...rates),
       max = Math.max(...rates);
     const interval = Math.ceil((max - min + 6) / 20) * 5;
     const low = Math.round(((min + max) / 2 - interval * 2) / 5) * 5;
     return { interval, low };
   });
-  const x = (i: number) => (100 * i) / (props.points.length - 1);
+  const x = (i: number) => (props.points.length === 1 ? 100 : (100 * i) / (props.points.length - 1));
   const y = (rate: number) => 100 - (25 * (rate - scale().low)) / scale().interval;
-  const line = (key: "trend" | "rate") =>
-    props.points.map((p, i) => `${x(i).toFixed(3)},${y(p[key]).toFixed(3)}`).join(" ");
+  const line = (key: "maybeTrend" | "rate") =>
+    props.points.map((p, i) => `${x(i).toFixed(3)},${y(p[key] ?? p.rate).toFixed(3)}`).join(" ");
   const rateLine = createMemo(() => line("rate"));
-  const ticks = () => (width() < 550 ? 4 : props.range === "7D" ? 7 : 8);
+  const ticks = () =>
+    props.maybeRegtest
+      ? Math.min(props.points.length - 1, width() < 550 ? 2 : 6)
+      : width() < 550
+        ? 4
+        : props.maybeRange?.value === "7D"
+          ? 7
+          : 8;
   const axisTime = (time: number, detail = false) => {
     const d = new Date(time);
     const day = d.toLocaleDateString("en-US", {
@@ -64,9 +74,12 @@ export function Chart(props: ChartProps) {
       day: "numeric",
       timeZone: props.local ? undefined : "UTC",
     });
-    const clock = props.local ? d.toTimeString().slice(0, 5) : d.toISOString().slice(11, 16);
+    const length = props.maybeRegtest ? 8 : 5;
+    const clock = props.local
+      ? d.toTimeString().slice(0, length)
+      : d.toISOString().slice(11, 11 + length);
     if (detail) return `${day} · ${clock}`;
-    if (props.range === "7D") return day;
+    if (props.maybeRange?.value === "7D") return day;
     return clock;
   };
   const selected = () => props.points[maybeSelected() ?? -1];
@@ -89,7 +102,9 @@ export function Chart(props: ChartProps) {
   return (
     <section class="chart panel" classList={{ expanded: expanded() }} aria-label="Pool hashrate">
       <Show when={expanded()}>
-        <div class="expandedStatus">Degen Pool · {props.paused ? "Demo paused" : "Synthetic data"}</div>
+        <div class="expandedStatus">
+          Degen Pool · {props.maybeRegtest?.status ?? (props.paused ? "Demo paused" : "Synthetic data")}
+        </div>
       </Show>
       <div class="chartHead">
         <div class="reading">
@@ -98,31 +113,35 @@ export function Chart(props: ChartProps) {
           </button>
           <div class="rate">
             <strong>{last().rate.toFixed(2)}</strong>
-            <span>TH/s</span>
-            <span class="delta" classList={{ down: delta() < 0 }}>
-              {delta() >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}
-              {Math.abs(delta()).toFixed(2)}%
-            </span>
-            <small>vs {props.range.toLowerCase()} ago</small>
+            <span>{unit()}</span>
+            <Show when={!props.maybeRegtest}>
+              <span class="delta" classList={{ down: delta() < 0 }}>
+                {delta() >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}
+                {Math.abs(delta()).toFixed(2)}%
+              </span>
+              <small>vs {props.maybeRange?.value.toLowerCase()} ago</small>
+            </Show>
           </div>
         </div>
         <div class="controls">
-          <fieldset class="segments" aria-label="Time range">
-            <For each={Object.keys(ranges) as Range[]}>
-              {(r) => (
-                <button
-                  type="button"
-                  aria-pressed={r === props.range}
-                  onClick={() => {
-                    pick(undefined);
-                    props.change(r);
-                  }}
-                >
-                  {r}
-                </button>
-              )}
-            </For>
-          </fieldset>
+          <Show when={!props.maybeRegtest}>
+            <fieldset class="segments" aria-label="Time range">
+              <For each={Object.keys(ranges) as Range[]}>
+                {(r) => (
+                  <button
+                    type="button"
+                    aria-pressed={r === props.maybeRange?.value}
+                    onClick={() => {
+                      pick(undefined);
+                      props.maybeRange?.change(r);
+                    }}
+                  >
+                    {r}
+                  </button>
+                )}
+              </For>
+            </fieldset>
+          </Show>
           <button
             type="button"
             class="square"
@@ -153,7 +172,7 @@ export function Chart(props: ChartProps) {
           aria-valuemin={0}
           aria-valuemax={props.points.length - 1}
           aria-valuenow={maybeSelected() ?? props.points.length - 1}
-          aria-valuetext={`${axisTime((selected() ?? last()).time, true)}, ${(selected() ?? last()).rate.toFixed(2)} TH/s`}
+          aria-valuetext={`${axisTime((selected() ?? last()).time, true)}, ${(selected() ?? last()).rate.toFixed(2)} ${unit()}`}
           onPointerMove={move}
           onPointerDown={move}
           onPointerLeave={(e) => {
@@ -165,53 +184,57 @@ export function Chart(props: ChartProps) {
           <For each={[0, 1, 2, 3, 4]}>
             {(i) => (
               <div class="gridline" style={{ top: `${i * 25}%` }}>
-                <span>{scale().low + (4 - i) * scale().interval}</span>
+                <span>{Number((scale().low + (4 - i) * scale().interval).toFixed(2))}</span>
               </div>
             )}
           </For>
-          <svg class="trace" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="heat" x1="0" x2="0" y1="0" y2="1">
-                <stop stop-color="var(--orange)" stop-opacity=".31" />
-                <stop offset="1" stop-color="var(--orange)" stop-opacity=".008" />
-              </linearGradient>
-            </defs>
-            <Show
-              when={!bars()}
-              fallback={
-                <path
-                  d={props.points.map((p, i) => `M${x(i)} 100V${y(p.rate)}`).join("")}
+          <Show when={props.points.length > 1}>
+            <svg class="trace" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="heat" x1="0" x2="0" y1="0" y2="1">
+                  <stop stop-color="var(--orange)" stop-opacity=".31" />
+                  <stop offset="1" stop-color="var(--orange)" stop-opacity=".008" />
+                </linearGradient>
+              </defs>
+              <Show
+                when={!bars()}
+                fallback={
+                  <path
+                    d={props.points.map((p, i) => `M${x(i)} 100V${y(p.rate)}`).join("")}
+                    stroke="var(--orange)"
+                    stroke-width={68 / props.points.length}
+                    opacity=".82"
+                  />
+                }
+              >
+                <polygon points={`0,100 ${rateLine()} 100,100`} fill="url(#heat)" />
+                <polyline
+                  points={rateLine()}
                   stroke="var(--orange)"
-                  stroke-width={68 / props.points.length}
-                  opacity=".82"
+                  stroke-width="2.2"
+                  vector-effect="non-scaling-stroke"
                 />
-              }
-            >
-              <polygon points={`0,100 ${rateLine()} 100,100`} fill="url(#heat)" />
-              <polyline
-                points={rateLine()}
-                stroke="var(--orange)"
-                stroke-width="2.2"
-                vector-effect="non-scaling-stroke"
-              />
-            </Show>
-            <Show when={showTrend()}>
-              <polyline
-                points={line("trend")}
-                stroke="var(--blue)"
-                stroke-width="1.8"
-                stroke-dasharray="6 4"
-                vector-effect="non-scaling-stroke"
-              />
-            </Show>
-          </svg>
+              </Show>
+              <Show when={showTrend()}>
+                <polyline
+                  points={line("maybeTrend")}
+                  stroke="var(--blue)"
+                  stroke-width="1.8"
+                  stroke-dasharray="6 4"
+                  vector-effect="non-scaling-stroke"
+                />
+              </Show>
+            </svg>
+          </Show>
           <div class="end" style={{ top: `${y(last().rate)}%` }} />
           <For each={Array.from({ length: ticks() + 1 }, (_, i) => i)}>
             {(i) => (
-              <span class="tick" style={{ left: `${(100 * i) / ticks()}%` }}>
+              <span class="tick" style={{ left: `${ticks() ? (100 * i) / ticks() : 100}%` }}>
                 {i === ticks() && !props.paused
                   ? "Now"
-                  : axisTime(props.points[Math.round((i * (props.points.length - 1)) / ticks())].time)}
+                  : axisTime(
+                      props.points[Math.round((i * (props.points.length - 1)) / (ticks() || 1))].time,
+                    )}
               </span>
             )}
           </For>
@@ -235,15 +258,18 @@ export function Chart(props: ChartProps) {
                     {axisTime(point().time, true)} {props.local ? "local" : "UTC"}
                   </strong>
                   <span>
-                    5 min <b>{point().rate.toFixed(2)} TH/s</b>
+                    {point().maybeWarming ? "Startup" : "5 min"}{" "}
+                    <b>
+                      {point().rate.toFixed(2)} {unit()}
+                    </b>
                   </span>
                   <Show when={showTrend()}>
                     <span>
-                      1 hour <b>{point().trend.toFixed(2)} TH/s</b>
+                      1 hour <b>{point().maybeTrend?.toFixed(2)} TH/s</b>
                     </span>
                   </Show>
                   <span>
-                    Shares · 1h <b>{count(point().shares)}</b>
+                    {props.maybeRegtest ? "Shares" : "Shares · 1h"} <b>{count(point().shares)}</b>
                   </span>
                 </div>
               </div>
@@ -254,12 +280,14 @@ export function Chart(props: ChartProps) {
       <div class="legend">
         <span>
           <i />
-          5m estimate
+          {last().maybeWarming ? "Estimate since sampling began" : "5m estimate"}
         </span>
-        <button type="button" aria-pressed={showTrend()} onClick={() => setShowTrend(!showTrend())}>
-          <i />
-          1h average
-        </button>
+        <Show when={!props.maybeRegtest}>
+          <button type="button" aria-pressed={showTrend()} onClick={() => setShowTrend(!showTrend())}>
+            <i />
+            1h average
+          </button>
+        </Show>
         <button type="button" class="zone" title="Switch time zone" onClick={props.toggleZone}>
           {props.local ? "Local time" : "UTC"}
         </button>

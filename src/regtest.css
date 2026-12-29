@@ -1,0 +1,37 @@
+.regtest .notice {
+  padding: 24px;
+  margin-bottom: 16px;
+  color: #ffc899;
+  line-height: 1.5;
+}
+.regtest .stat strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.regtest .live {
+  color: #ffbd85;
+}
+.regtest .chartHead {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.regtest .controls {
+  width: auto;
+}
+.regtest .graph {
+  padding-inline: 55px 30px;
+}
+.regtest .stat {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .regtest .graph {
+    padding-inline: 37px 20px;
+  }
+  .regtest .live {
+    max-width: 148px;
+  }
+  .regtest .stat strong {
+    font-size: 22px;
+  }
+}

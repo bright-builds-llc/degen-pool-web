@@ -5,6 +5,8 @@ import { Chart } from "./chart";
 import { history, latestShares, type Range, step } from "./feed";
 import { Brand, Energy, Story } from "./identity";
 import { Activity, Metrics } from "./metrics";
+import { createRegtestFeed } from "./regtest";
+import { RegtestPanels, RegtestHelp } from "./regtest-panels";
 import "./base.css";
 import "./chart.css";
 import "./layouts.css";
@@ -97,10 +99,16 @@ function Dashboard() {
   };
   const timer = window.setInterval(update, 1000);
   onCleanup(() => clearInterval(timer));
-  const points = createMemo(() => history(origin, tick(), range()));
-  const rateTH = createMemo(() => points()[points().length - 1].rate);
-  const events = createMemo(() => latestShares(origin, tick()));
-  const age = () => Math.floor((now() - origin - tick() * step) / 1000);
+  const maybeFeed = import.meta.env.MODE === "regtest" ? createRegtestFeed(now, paused) : undefined;
+  const points = createMemo(() => (maybeFeed ? [] : history(origin, tick(), range())));
+  const rateTH = createMemo(() => (maybeFeed ? maybeFeed.rateTH() : points()[points().length - 1].rate));
+  const events = createMemo(() => (maybeFeed ? [] : latestShares(origin, tick())));
+  const age = () =>
+    Math.max(0, Math.floor((maybeFeed ? maybeFeed.age() : now() - origin - tick() * step) / 1000));
+  const frozen = () =>
+    paused() ||
+    Boolean(maybeFeed && (!maybeFeed.rates().length || maybeFeed.stale() || maybeFeed.failed()));
+  const toggleLabel = () => `${paused() ? "Resume" : "Pause"} ${maybeFeed ? "updates" : "simulation"}`;
   let dialog!: HTMLDialogElement;
   const open = (isStory: boolean) => {
     setMenu(false);
@@ -128,17 +136,19 @@ function Dashboard() {
     <div>
       <h1>{activity() ? "Pool activity" : "Pool overview"}</h1>
       <div class="subtitle">
-        <Bitcoin size={16} /> Bitcoin solo mining <i /> {age() >= 60 ? "Data delayed · " : ""}Updated{" "}
-        {age() === 0 ? "just now" : `${age()}s ago`}
+        <Bitcoin size={16} /> {maybeFeed ? "Local Hydrapool" : "Bitcoin solo mining"} <i />{" "}
+        <Show when={!maybeFeed || maybeFeed.latest()} fallback="Waiting for samples">
+          {!maybeFeed && age() >= 60 ? "Data delayed · " : ""}Updated{" "}
+          {age() === 0 ? "just now" : `${age()}s ago`}
+        </Show>
       </div>
     </div>
   );
   const chart = () => (
     <Chart
       paused={paused()}
-      points={points()}
-      range={range()}
-      change={setRange}
+      points={points().map((p) => ({ ...p, maybeTrend: p.trend }))}
+      maybeRange={{ value: range(), change: setRange }}
       about={() => open(false)}
       local={local()}
       toggleZone={() => setLocal(!local())}
@@ -161,7 +171,7 @@ function Dashboard() {
     />
   );
   return (
-    <div class="app" classList={{ ambient: ambient() }}>
+    <div class="app" classList={{ ambient: ambient(), regtest: !!maybeFeed }}>
       <header>
         <div class="wrap top">
           <button type="button" aria-label="Degen Pool home" onClick={() => go("overview")}>
@@ -193,13 +203,15 @@ function Dashboard() {
               About
             </button>
           </nav>
-          <div class="live" classList={{ paused: paused() }}>
+          <div class="live" classList={{ paused: frozen() }}>
             <span />
-            <span>{paused() ? "Demo paused" : "Synthetic data"}</span>
+            <span data-testid="feed-status">
+              {maybeFeed ? maybeFeed.status() : paused() ? "Demo paused" : "Synthetic data"}
+            </span>
             <button
               type="button"
-              aria-label={paused() ? "Resume simulation" : "Pause simulation"}
-              title={paused() ? "Resume simulation" : "Pause simulation"}
+              aria-label={toggleLabel()}
+              title={toggleLabel()}
               onClick={() => {
                 pause(!paused());
                 update();
@@ -230,14 +242,35 @@ function Dashboard() {
       </header>
       <main class="wrap">
         <div classList={{ horizon: ambient(), heading: !ambient() }}>
-          <Energy rateTH={rateTH()} paused={paused() || story()} />
+          <Energy rateTH={rateTH()} paused={frozen() || story()} />
           <Show when={!ambient()}>{heading()}</Show>
         </div>
-        <Show when={!activity()}>
-          {chart()}
-          {metrics()}
+        <Show
+          when={maybeFeed}
+          fallback={
+            <>
+              <Show when={!activity()}>
+                {chart()}
+                {metrics()}
+              </Show>
+              <Show when={!ambient()}>{table()}</Show>
+            </>
+          }
+        >
+          {(feed) => (
+            <RegtestPanels
+              feed={feed()}
+              now={now()}
+              paused={paused()}
+              local={local()}
+              toggleZone={() => setLocal(!local())}
+              about={() => open(false)}
+              open={() => go("activity")}
+              ambient={ambient()}
+              activity={activity()}
+            />
+          )}
         </Show>
-        <Show when={!ambient()}>{table()}</Show>
       </main>
       <Footer about={() => open(true)} />
       <dialog
@@ -252,8 +285,8 @@ function Dashboard() {
           <button type="button" class="square close" aria-label="Close" onClick={() => dialog.close()}>
             <X size={18} />
           </button>
-          <Show when={story()} fallback={<Definitions />}>
-            <Story rateTH={rateTH()} paused={paused()} />
+          <Show when={story()} fallback={maybeFeed ? <RegtestHelp /> : <Definitions />}>
+            <Story rateTH={rateTH()} paused={frozen()} />
           </Show>
         </div>
       </dialog>
