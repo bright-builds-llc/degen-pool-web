@@ -1,0 +1,22 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Degen Pool public CloudFront certificate in us-east-1
+Parameters:
+  PublicZone:
+    Type: AWS::Route53::HostedZone::Id
+    Description: Public Route 53 zone created by registration of degenpool.us
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: degenpool.us
+      SubjectAlternativeNames:
+        - www.degenpool.us
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: degenpool.us
+          HostedZoneId: !Ref PublicZone
+        - DomainName: www.degenpool.us
+          HostedZoneId: !Ref PublicZone
+Outputs:
+  CertificateArn:
+    Value: !Ref Certificate

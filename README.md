@@ -13,7 +13,7 @@
 
 <!-- bright-builds-rules-readme-badges:end -->
 
-[Open Degen Pool](https://d3m52pbom72u9y.cloudfront.net/) · [Ambient display](https://d3m52pbom72u9y.cloudfront.net/?view=ambient) · [Deployment history](https://github.com/bright-builds-llc/degen-pool-web/actions/workflows/site.yml)
+[Open Degen Pool](https://degenpool.us/) · [Ambient display](https://degenpool.us/?view=ambient) · [Deployment history](https://github.com/bright-builds-llc/degen-pool-web/actions/workflows/site.yml)
 
 **The dashboard uses synthetic data.** The browser simulates shares locally every 15 seconds. Mining is closed. The site collects no wallet information and has no access to a pool or miner.
 
@@ -38,3 +38,9 @@ The [Dashboard workflow](.github/workflows/site.yml) verifies formatting, lint, 
 The publish job uses short-lived GitHub OIDC credentials. It uploads content-addressed assets to private, versioned S3 storage, verifies them through CloudFront, replaces the HTML last and compares the public response against the artifact. HTML must revalidate. Prior assets remain available to old pages. To roll back, revert the faulty change on main and verify the next run and the commit shown in the footer.
 
 The [CloudFormation stack](infra/site.yml) owns only this website. It uses the existing GitHub identity provider in the AWS account. The stack is called `degen-pool-web` in `us-east-2`. Provisioning is separate from web releases. For an infrastructure change, review the CloudFormation change set before applying it. The parameter `GitHubSubject` is the immutable `sub_claim_prefix` returned by GitHub's repository OIDC customization endpoint. The trust policy appends the main branch ref. Keep the stack outputs `DeployRole` and `SiteBucket` in the GitHub Actions secrets `AWS_DEPLOY_ROLE_ARN` and `SITE_BUCKET`. Set the repository variable `SITE_URL` to the `SiteUrl` output without a trailing slash.
+
+### Domain and HTTPS
+
+Use [degenpool.us](https://degenpool.us/) as the primary address. The same CloudFront distribution also accepts `www.degenpool.us`. Both names have IPv4 and IPv6 aliases and redirect HTTP to HTTPS. The `DistributionUrl` output preserves the original CloudFront address for diagnostics.
+
+Keep the registrar-owned Route 53 zone separate from web releases. Pass its ID as `PublicZone` to both stacks. Deploy the [certificate stack](infra/certificate.yml) as `degen-pool-web-certificate` in `us-east-1` first. Wait for issuance and keep the DNS validation records for renewal. Pass the `CertificateArn` output to the website stack in `us-east-2`. Check both hostnames and the Ambient link before changing the deployment URL. A site deployment never changes registration or DNS.
