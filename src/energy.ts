@@ -3,8 +3,10 @@ import { noise } from "./feed";
 // The synthetic five-minute estimate usually sits between 122 and 154 TH/s.
 // Leave headroom for peaks and keep the art visible even when the pool is idle.
 export function energyLevel(rateTH: number) {
-  // The local CPU miner operates in MH/s. Use 10 MH/s as the midpoint.
-  if (import.meta.env?.MODE === "regtest") return rateTH / (rateTH + 0.00001);
+  // Half brightness at 1 TH/s for ordinary mainnet and 10 MH/s for CPU regtest.
+  if (import.meta.env?.MODE === "ordinary-mainnet") return rateTH / (rateTH + 1);
+  if (import.meta.env?.MODE === "regtest" || import.meta.env?.MODE === "ordinary-regtest")
+    return rateTH / (rateTH + 0.00001);
   return Math.max(0, Math.min(1, (rateTH - 115) / 45));
 }
 

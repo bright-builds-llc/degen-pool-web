@@ -1,3 +1,4 @@
+import { strictSource, type Source } from "./ordinary";
 import { ranges, type Range } from "./feed";
 
 export type HistoryPoint = {
@@ -28,14 +29,18 @@ export function rangeDuration(range: Range) {
   return ranges[range] * 60_000;
 }
 
-/** Accept only the bounded, ordered, strict regtest payload for the requested period. */
-export function parseHistory(input: unknown, requested: Range): HistoryWindow {
+/** Accept only the bounded, ordered, private payload for the requested period. */
+export function parseHistory(
+  input: unknown,
+  requested: Range,
+  source: Source = strictSource,
+): HistoryWindow {
   if (!input || typeof input !== "object") throw Error("Missing history");
   const { version, network, mode, range, generatedAt, points } = input as Record<string, unknown>;
   if (
     version !== 2 ||
-    network !== "regtest" ||
-    mode !== "strict" ||
+    network !== source.network ||
+    mode !== source.mode ||
     range !== requested ||
     typeof generatedAt !== "number" ||
     !validInteger(generatedAt) ||

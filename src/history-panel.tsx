@@ -10,9 +10,10 @@ import {
   maybeFitReadings,
   segments,
 } from "./history";
+import type { Source } from "./ordinary";
 import { axisUnit } from "./regtest";
 
-type HistoryProps = { range: Range; local: boolean; toggleZone: () => void };
+type HistoryProps = { source: Source; range: Range; local: boolean; toggleZone: () => void };
 type PlotProps = { history: HistoryWindow; local: boolean; toggleZone: () => void };
 
 function stamp(time: number, local: boolean) {
@@ -268,7 +269,7 @@ export function HistoryPanel(p: HistoryProps) {
         signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(6000)]),
       });
       if (!response.ok) throw Error("History unavailable");
-      const next = parseHistory(await response.json(), p.range);
+      const next = parseHistory(await response.json(), p.range, p.source);
       if (!cancel.signal.aborted) setHistory(next);
     } catch {
       if (!cancel.signal.aborted) setFailed(true);

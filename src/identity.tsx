@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onMount, onCleanup } from "solid-js";
+import { maybeSource } from "./ordinary";
 import { advanceEnergy, energyLevel, energyPainter } from "./energy";
 
 export function Brand() {
@@ -87,8 +88,10 @@ export function Story(props: EnergyProps) {
       </p>
       <p>
         Degen Pool is an independent Bitcoin solo mining pool project.{" "}
-        {import.meta.env.MODE === "regtest"
-          ? "This preview reads local regtest statistics."
+        {maybeSource
+          ? maybeSource.mode === "strict"
+            ? "This preview reads local regtest statistics."
+            : `This private dashboard reads ordinary solo pool statistics on ${maybeSource.network}.`
           : "This preview uses synthetic data."}{" "}
         Mining hasn't opened yet.
       </p>

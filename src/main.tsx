@@ -5,14 +5,15 @@ import { Chart } from "./chart";
 import { history, latestShares, type Range, step } from "./feed";
 import { Brand, Energy, Story } from "./identity";
 import { Activity, Metrics } from "./metrics";
-import { createRegtestFeed } from "./regtest";
+import { createLocalFeed } from "./regtest";
+import { maybeSource } from "./ordinary";
 import { RegtestPanels, RegtestHelp } from "./regtest-panels";
 import "./base.css";
 import "./chart.css";
 import "./layouts.css";
 
-const LocalPanels = import.meta.env.MODE === "regtest" ? RegtestPanels : undefined;
-const LocalHelp = import.meta.env.MODE === "regtest" ? RegtestHelp : undefined;
+const LocalPanels = maybeSource ? RegtestPanels : undefined;
+const LocalHelp = maybeSource ? RegtestHelp : undefined;
 const source = "https://github.com/bright-builds-llc/degen-pool-web";
 declare const __PROVENANCE__: { version: string; commit: string; built: string; run: string };
 const build = __PROVENANCE__;
@@ -101,7 +102,7 @@ function Dashboard() {
   };
   const timer = window.setInterval(update, 1000);
   onCleanup(() => clearInterval(timer));
-  const maybeFeed = import.meta.env.MODE === "regtest" ? createRegtestFeed(now, paused) : undefined;
+  const maybeFeed = maybeSource ? createLocalFeed(now, paused, maybeSource) : undefined;
   const points = createMemo(() => (maybeFeed ? [] : history(origin, tick(), range())));
   const rateTH = createMemo(() => (maybeFeed ? maybeFeed.rateTH() : points()[points().length - 1].rate));
   const events = createMemo(() => (maybeFeed ? [] : latestShares(origin, tick())));
@@ -178,7 +179,10 @@ function Dashboard() {
     />
   );
   return (
-    <div class="app" classList={{ ambient: ambient(), regtest: !!maybeFeed }}>
+    <div
+      class="app"
+      classList={{ ambient: ambient(), regtest: !!maybeFeed, ordinary: maybeFeed?.ordinary }}
+    >
       <header>
         <div class="wrap top">
           <button type="button" aria-label="Degen Pool home" onClick={() => go("overview")}>

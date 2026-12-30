@@ -1,6 +1,8 @@
 import { createMemo, createSignal, Show, For } from "solid-js";
 import { ShieldCheck, Trophy, Timer, Activity, ArrowRight } from "lucide-solid";
-import { axisUnit, type RegtestFeed } from "./regtest";
+import { maybeSource } from "./ordinary";
+import { axisUnit, type LocalFeed } from "./regtest";
+import { OrdinaryActivity } from "./ordinary-activity";
 import { Chart } from "./chart";
 import { maybeInitialRange } from "./history";
 import { HistoryPanel } from "./history-panel";
@@ -8,7 +10,7 @@ import { ranges, type Range } from "./feed";
 import "./regtest.css";
 
 type Props = {
-  feed: RegtestFeed;
+  feed: LocalFeed;
   now: number;
   paused: boolean;
   local: boolean;
@@ -39,6 +41,10 @@ export function RegtestPanels(p: Props) {
         ?.samples.slice(p.activity ? -36 : -6)
         .reverse() ?? [],
   );
+  const maybeActivity = createMemo(() => {
+    const snapshot = data.maybeSnapshot();
+    return p.activity && snapshot?.version === 3 ? snapshot : undefined;
+  });
   const sampleTime = (time: number) =>
     p.local ? new Date(time).toTimeString().slice(0, 8) : new Date(time).toISOString().slice(11, 19);
   const updated = () =>
@@ -87,7 +93,7 @@ export function RegtestPanels(p: Props) {
                 <Chart
                   paused={p.paused || data.archive() || data.stale() || data.failed()}
                   points={points()}
-                  maybeRegtest={{ unit: scale().unit, status: data.status() }}
+                  maybeRegtest={{ unit: scale().unit, status: data.status(), ordinary: data.ordinary }}
                   about={p.about}
                   local={p.local}
                   toggleZone={p.toggleZone}
@@ -96,13 +102,18 @@ export function RegtestPanels(p: Props) {
             </Show>
           }
         >
-          {(range) => <HistoryPanel range={range} local={p.local} toggleZone={p.toggleZone} />}
+          {(range) => (
+            <HistoryPanel source={data.source} range={range} local={p.local} toggleZone={p.toggleZone} />
+          )}
         </Show>
         <Show when={maybeRange() && data.latest()}>
           <p class="live-label">
             {data.archive() ? "Saved counters" : "Current pool counters"} · {updated()}
           </p>
         </Show>
+      </Show>
+      <Show when={!p.activity && !maybeRange() && data.ordinary}>
+        <OrdinarySummary feed={data} />
       </Show>
       <Show when={data.latest()}>
         {(s) => (
@@ -131,7 +142,7 @@ export function RegtestPanels(p: Props) {
                     <Trophy />
                     Best difficulty
                   </span>
-                  <strong>{s().best || "—"}</strong>
+                  <strong data-testid="best">{s().best || "—"}</strong>
                   <small>Since restart</small>
                 </button>
                 <button type="button" class="panel stat blue" onClick={p.about}>
@@ -154,7 +165,12 @@ export function RegtestPanels(p: Props) {
                 </button>
               </div>
             </Show>
-            <Show when={!p.ambient}>
+            <Show when={maybeActivity()}>
+              {(snapshot) => (
+                <OrdinaryActivity snapshot={snapshot()} local={p.local} toggleZone={p.toggleZone} />
+              )}
+            </Show>
+            <Show when={!p.ambient && !maybeActivity()}>
               <section class="panel activity">
                 <div class="tableHead">
                   <h2>Sample activity</h2>
@@ -202,7 +218,64 @@ export function RegtestPanels(p: Props) {
   );
 }
 
+function OrdinarySummary({ feed }: { feed: LocalFeed }) {
+  const latest = () => feed.latest();
+  const values = createMemo(() => {
+    const sample = latest();
+    if (!sample || !("trend" in sample)) return;
+    const trend = sample.trend;
+    const { unit, divisor } = axisUnit(trend ?? 0);
+    return {
+      average: trend === null ? "—" : `${(trend / divisor).toFixed(2)} ${unit}`,
+      shares: sample.shares ?? "—",
+      time: new Date(sample.time).toISOString().slice(11, 19),
+    };
+  });
+  return (
+    <Show when={values()}>
+      {(v) => (
+        <div class="ordinary-summary">
+          <span>
+            1h average <b data-testid="ordinary-trend">{v().average}</b>
+          </span>
+          <span>
+            Accepted · 1h <b data-testid="ordinary-shares">{v().shares}</b>
+          </span>
+          <span>
+            Last sample <b>{v().time} UTC</b>
+          </span>
+        </div>
+      )}
+    </Show>
+  );
+}
+
 export function RegtestHelp() {
+  if (maybeSource?.mode === "ordinary-solo")
+    return (
+      <>
+        <h2>Ordinary solo pool</h2>
+        <p>
+          This private dashboard reads aggregate Hydrapool statistics for Bitcoin {maybeSource.network}.
+          Live observations arrive every 15 seconds. A saved archive stays fixed at its last sample.
+        </p>
+        <p>
+          Accepted shares count submissions. Assigned work adds the difficulty credited to each accepted
+          share. The counters can persist across pool restarts. Best difficulty is the highest actual
+          share difficulty since restart.
+        </p>
+        <p>
+          The five-minute estimate uses assigned work over elapsed time. During startup the orange curve
+          uses only the shorter observed interval. A gap over 35 seconds starts a new window. A dash
+          means the full measurement is unavailable.
+        </p>
+        <p>
+          History shows complete five-minute and one-hour windows. Refresh it to fetch a new snapshot.
+          The alert appears after 60 seconds without fresh live data.
+        </p>
+      </>
+    );
+
   return (
     <>
       <h2>Local Hydrapool</h2>

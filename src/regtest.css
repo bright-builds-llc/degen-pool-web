@@ -145,3 +145,116 @@
 .regtest .archive-header .fit[aria-pressed="true"] {
   color: var(--orange);
 }
+.ordinary .stat strong {
+  font-size: clamp(16px, 1.65vw, 24px);
+  letter-spacing: -0.025em;
+}
+.ordinary .ordinary-summary {
+  display: flex;
+  gap: 12px 28px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 16px auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ordinary.ambient .ordinary-summary {
+  justify-content: center;
+}
+.ordinary-summary b {
+  margin-left: 6px;
+  color: var(--white);
+  font-weight: 550;
+}
+.ordinary .activity table {
+  table-layout: fixed;
+}
+.ordinary .activity td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ordinary .live {
+  max-width: 215px;
+  line-height: 1.4;
+}
+@media (max-width: 900px) {
+  .ordinary .live {
+    max-width: 140px;
+  }
+  .ordinary .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ordinary .ordinary-summary {
+    font-size: 12px;
+  }
+}
+@media (max-width: 480px) {
+  .ordinary .live {
+    max-width: 122px;
+  }
+  .ordinary .metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .ordinary .stat {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 3px 12px;
+    align-items: center;
+  }
+  .ordinary .stat strong {
+    font-size: 16px;
+    margin: 0;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    text-align: left;
+  }
+  .ordinary .stat small {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .ordinary .ordinary-summary {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .ordinary .ordinary-summary span {
+    display: flex;
+    justify-content: space-between;
+  }
+  .ordinary .activity td {
+    padding: 12px 5px;
+  }
+}
+.ordinary .interval-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 24px 20px;
+}
+.ordinary .interval-options p {
+  margin-top: 6px;
+  line-height: 1.5;
+  max-width: 56ch;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ordinary .interval-options .segments button {
+  width: auto;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+.ordinary [data-testid="work-delta"] {
+  color: var(--orange);
+}
+@media (max-width: 480px) {
+  .ordinary .interval-options {
+    margin: 0 14px 16px;
+  }
+  .ordinary .activity th {
+    white-space: normal;
+  }
+}

@@ -1,3 +1,10 @@
+import {
+  type Source,
+  type OrdinarySnapshot,
+  ordinaryDelayed,
+  ordinaryEstimates,
+  parseOrdinary,
+} from "./ordinary";
 import { createMemo, createSignal, onCleanup, onMount, type Accessor } from "solid-js";
 
 export type Sample = {
@@ -85,9 +92,11 @@ export function axisUnit(max: number) {
   return { unit: "H/s", divisor: 1 };
 }
 
-/** A relative, read-only endpoint available only on the local regtest server. */
-export function createRegtestFeed(now: Accessor<number>, paused: Accessor<boolean>) {
-  const [maybeSnapshot, save] = createSignal<Snapshot>();
+/** Read one build-selected private source. Both profiles preserve the last good snapshot on failure. */
+export function createLocalFeed(now: Accessor<number>, paused: Accessor<boolean>, source: Source) {
+  const ordinary = source.mode === "ordinary-solo";
+  const network = source.network === "mainnet" ? "Mainnet" : "Regtest";
+  const [maybeSnapshot, save] = createSignal<Snapshot | OrdinarySnapshot>();
   const [archive, setArchive] = createSignal(false);
   const [failed, fail] = createSignal(false);
   onMount(() => {
@@ -97,22 +106,28 @@ export function createRegtestFeed(now: Accessor<number>, paused: Accessor<boolea
     async function poll() {
       try {
         if (!paused()) {
-          const response = await fetch("/stats/regtest.json", {
+          const response = await fetch(ordinary ? "/stats/ordinary.json" : "/stats/regtest.json", {
             cache: "no-store",
             redirect: "error",
             signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(4000)]),
           });
           if (!response.ok) throw Error("Collector unavailable");
-          const snapshot = parseSnapshot(await response.json(), Date.now());
+          const delivery = response.headers.get("X-Stats-Source");
+          if (ordinary && delivery !== "live" && delivery !== "archive")
+            throw Error("Unknown statistics source");
+          const json = await response.json();
+          const snapshot = ordinary
+            ? parseOrdinary(json, source.network, Date.now())
+            : parseSnapshot(json, Date.now());
           if (disposed || paused()) return;
-          setArchive(response.headers.get("X-Stats-Source") === "archive");
+          setArchive(delivery === "archive");
           save(snapshot);
           fail(false);
         }
       } catch {
         if (!disposed) fail(true);
       } finally {
-        if (!disposed && !archive()) timer = window.setTimeout(poll, 2000);
+        if (!disposed && !archive()) timer = window.setTimeout(poll, ordinary ? 15_000 : 2000);
       }
     }
     void poll();
@@ -124,8 +139,23 @@ export function createRegtestFeed(now: Accessor<number>, paused: Accessor<boolea
   });
   const latest = createMemo(() => maybeSnapshot()?.samples.at(-1));
   const age = () => now() - (latest()?.time ?? 0);
-  const stale = () => !archive() && !!latest() && age() > delayedAfter;
+  const stale = () =>
+    !archive() && !!latest() && (ordinary ? ordinaryDelayed(age()) : age() > delayedAfter);
   const status = () => {
+    if (ordinary) {
+      const label = `Ordinary · ${network}`;
+      if (archive()) return `Saved ordinary · ${network}`;
+      const state = paused()
+        ? "Paused"
+        : stale()
+          ? "Data delayed"
+          : failed()
+            ? "Unavailable"
+            : !maybeSnapshot()
+              ? "Connecting"
+              : "";
+      return state ? `${label} · ${state}` : label;
+    }
     if (archive()) return "Saved regtest";
     const mode = maybeSnapshot()?.mode;
     const label = mode === "strict" ? "Strict" : "Connecting";
@@ -134,9 +164,23 @@ export function createRegtestFeed(now: Accessor<number>, paused: Accessor<boolea
   };
   const rates = createMemo(() => {
     const data = maybeSnapshot();
-    return data ? estimates(data) : [];
+    if (!data) return [];
+    return data.version === 3 ? ordinaryEstimates(data) : estimates(data);
   });
   const rateTH = () => (rates().at(-1)?.rate ?? 0) / 1e12;
-  return { maybeSnapshot, latest, age, stale, failed, status, rates, rateTH, archive };
+  return {
+    maybeSnapshot,
+    latest,
+    age,
+    stale,
+    failed,
+    status,
+    rates,
+    rateTH,
+    archive,
+    source,
+    ordinary,
+    network,
+  };
 }
-export type RegtestFeed = ReturnType<typeof createRegtestFeed>;
+export type LocalFeed = ReturnType<typeof createLocalFeed>;

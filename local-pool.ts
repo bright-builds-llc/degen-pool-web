@@ -57,6 +57,20 @@ export async function restoreHistory() {
 /** Only the local build and five allowlisted aggregate files are addressable. */
 export function serveLocal(port: number, source: "live" | "archive" = "live") {
   const root = source === "archive" ? "output/regtest-archive" : "output/regtest";
+  const folder = source === "archive" ? join(directory, "archive") : snapshots;
+  return serveDashboard(port, source, root, async (path) => {
+    const name = routes.get(path);
+    return name ? readFile(join(folder, name), "utf8") : undefined;
+  });
+}
+
+/** Bind a local dashboard build and a fixed set of same-origin aggregate reads. */
+export function serveDashboard(
+  port: number,
+  source: "live" | "archive",
+  root: string,
+  read: (path: string) => Promise<string | undefined>,
+) {
   const files = new Map([["/", Bun.file(`${root}/index.html`)]]);
   for (const name of readdirSync(`${root}/assets`)) {
     if (/^[\w-]+\.(js|css)$/.test(name))
@@ -74,15 +88,13 @@ export function serveLocal(port: number, source: "live" | "archive" = "live") {
         "X-Content-Type-Options": "nosniff",
         "Cross-Origin-Resource-Policy": "same-origin",
       };
-      const name = routes.get(path);
-      if (name) {
+      if (path.startsWith("/stats/")) {
         try {
-          return new Response(
-            await readFile(join(source === "archive" ? join(directory, "archive") : snapshots, name)),
-            {
+          const data = await read(path);
+          if (data)
+            return new Response(data, {
               headers: { ...headers, "Content-Type": "application/json", "X-Stats-Source": source },
-            },
-          );
+            });
         } catch {
           return new Response("Statistics unavailable", { status: 503, headers });
         }

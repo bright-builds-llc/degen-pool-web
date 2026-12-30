@@ -12,8 +12,14 @@ import { count, ranges, type Range } from "./feed";
 
 type ChartProps = {
   paused: boolean;
-  points: { rate: number; time: number; shares: number; maybeWarming?: boolean; maybeTrend?: number }[];
-  maybeRegtest?: { unit: string; status: string };
+  points: {
+    rate: number;
+    time: number;
+    shares: number | null;
+    maybeWarming?: boolean;
+    maybeTrend?: number;
+  }[];
+  maybeRegtest?: { unit: string; status: string; ordinary: boolean };
   maybeRange?: { value: Range; change: (r: Range) => void };
   about: () => void;
   local: boolean;
@@ -42,7 +48,15 @@ export function Chart(props: ChartProps) {
       window.removeEventListener("keydown", exitChart);
     });
   });
+  const formatRate = (rate: number) =>
+    props.maybeRegtest?.ordinary && rate > 0 && rate < 0.01 ? "<0.01" : rate.toFixed(2);
   const last = () => props.points[props.points.length - 1];
+  const rateLabel = () => {
+    if (last().maybeWarming) return "Estimate since sampling began";
+    if (props.maybeRegtest?.ordinary && props.points[0]?.maybeWarming) return "Startup + 5m estimates";
+    return "5m estimate";
+  };
+  const displayedShares = (value: number | null) => (value === null ? "—" : count(value));
   const delta = () => (last().rate / props.points[0].rate - 1) * 100;
   const scale = createMemo(() => {
     const rates = props.points.flatMap((p) => [p.rate, p.maybeTrend ?? p.rate]);
@@ -112,7 +126,7 @@ export function Chart(props: ChartProps) {
             Pool hashrate <Info size={15} />
           </button>
           <div class="rate">
-            <strong>{last().rate.toFixed(2)}</strong>
+            <strong>{formatRate(last().rate)}</strong>
             <span>{unit()}</span>
             <Show when={!props.maybeRegtest}>
               <span class="delta" classList={{ down: delta() < 0 }}>
@@ -172,7 +186,7 @@ export function Chart(props: ChartProps) {
           aria-valuemin={0}
           aria-valuemax={props.points.length - 1}
           aria-valuenow={maybeSelected() ?? props.points.length - 1}
-          aria-valuetext={`${axisTime((selected() ?? last()).time, true)}, ${(selected() ?? last()).rate.toFixed(2)} ${unit()}`}
+          aria-valuetext={`${axisTime((selected() ?? last()).time, true)}, ${formatRate((selected() ?? last()).rate)} ${unit()}`}
           onPointerMove={move}
           onPointerDown={move}
           onPointerLeave={(e) => {
@@ -260,7 +274,7 @@ export function Chart(props: ChartProps) {
                   <span>
                     {point().maybeWarming ? "Startup" : "5 min"}{" "}
                     <b>
-                      {point().rate.toFixed(2)} {unit()}
+                      {formatRate(point().rate)} {unit()}
                     </b>
                   </span>
                   <Show when={showTrend()}>
@@ -269,7 +283,8 @@ export function Chart(props: ChartProps) {
                     </span>
                   </Show>
                   <span>
-                    {props.maybeRegtest ? "Shares" : "Shares · 1h"} <b>{count(point().shares)}</b>
+                    {props.maybeRegtest && !props.maybeRegtest.ordinary ? "Shares" : "Shares · 1h"}{" "}
+                    <b>{displayedShares(point().shares)}</b>
                   </span>
                 </div>
               </div>
@@ -280,7 +295,7 @@ export function Chart(props: ChartProps) {
       <div class="legend">
         <span>
           <i />
-          {last().maybeWarming ? "Estimate since sampling began" : "5m estimate"}
+          {rateLabel()}
         </span>
         <Show when={!props.maybeRegtest}>
           <button type="button" aria-pressed={showTrend()} onClick={() => setShowTrend(!showTrend())}>

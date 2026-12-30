@@ -15,7 +15,13 @@
     "build:regtest": "vite build --mode regtest --outDir output/regtest",
     "regtest": "bun run build:regtest && bun local-run.ts",
     "regtest:verify": "bun run build:regtest && bun local-run.ts --verify",
-    "regtest:history": "vite build --mode regtest --outDir output/regtest-archive && bun local-history.ts"
+    "regtest:history": "vite build --mode regtest --outDir output/regtest-archive && bun local-history.ts",
+    "build:ordinary:regtest": "vite build --mode ordinary-regtest --outDir output/ordinary-regtest",
+    "ordinary:regtest": "bun run build:ordinary:regtest && bun local-ordinary.ts regtest",
+    "build:ordinary:mainnet": "vite build --mode ordinary-mainnet --outDir output/ordinary-mainnet",
+    "ordinary:mainnet": "bun run build:ordinary:mainnet && bun local-ordinary.ts mainnet",
+    "ordinary:history": "bun run build:ordinary:regtest && bun local-ordinary.ts regtest --archive",
+    "ordinary:verify": "bun run build:ordinary:regtest && bun ordinary-proof.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
