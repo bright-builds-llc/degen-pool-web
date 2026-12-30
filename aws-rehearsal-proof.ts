@@ -7,12 +7,12 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { serveDashboard } from "./local-pool";
 import { captureOrdinary, ordinaryReader } from "./ordinary-reader";
-import { parseHistory, rangeDuration } from "./src/history";
+import { type HistoryPoint, parseHistory, rangeDuration } from "./src/history";
 import { parseOrdinary, type OrdinarySnapshot } from "./src/ordinary";
 
 const periods = ["1H", "6H", "24H", "7D"] as const;
 const source = { network: "regtest", mode: "ordinary-solo" } as const;
-type Scenario = "retarget" | "week";
+type Scenario = "retarget" | "week" | "hour";
 type Period = (typeof periods)[number];
 type Sample = OrdinarySnapshot["samples"][number];
 
@@ -33,31 +33,92 @@ async function readBlob(directory: string, name: string): Promise<unknown> {
   }
 }
 
+// Never use the oldest retained v3 row as an hour baseline. Jitter can put
+// the most recent observation at or before the window boundary outside v3.
+function maybeObservedWindow(rows: Sample[], end: Sample, span: number) {
+  const base = rows.findLast((row) => row.time <= end.time - span);
+  if (!base) return undefined;
+  const work = BigInt(end.difficulty) - BigInt(base.difficulty);
+  const shares = BigInt(end.accepted) - BigInt(base.accepted);
+  assert.ok(work >= 0n && work <= BigInt(Number.MAX_SAFE_INTEGER));
+  return { rate: (Number(work) * 2 ** 32 * 1000) / (end.time - base.time), shares: Number(shares) };
+}
+
+function verifyHour(input: unknown, live: Sample[]) {
+  assert.ok(Array.isArray(input) && input.length >= 241);
+  const now = Date.now();
+  const rows: Sample[] = [];
+  for (const raw of input) {
+    assert.ok(raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).length === 6);
+    const row = { ...raw, rate: null, trend: null, shares: null };
+    const previous = rows.at(-1);
+    // Validate adjacent rows with the shipped parser, including canonical u64
+    // encodings, clocks and monotonic counters. A split segment fails this run.
+    const pair = previous ? [previous, row] : [row];
+    const { samples } = parseOrdinary({ version: 3, ...source, samples: pair }, "regtest", now);
+    assert.equal(samples.length, pair.length);
+    const current = samples[samples.length - 1];
+    if (previous) {
+      const count = BigInt(current.accepted) - BigInt(previous.accepted);
+      const work = BigInt(current.difficulty) - BigInt(previous.difficulty);
+      assert.ok(work >= count && work <= 2n * count);
+      if (count === 0n) {
+        assert.equal(current.lastShare, previous.lastShare);
+        assert.equal(current.best, previous.best);
+      } else assert.ok(current.lastShare > 0);
+    } else assert.equal(current.accepted, "0");
+    const maybeShort = maybeObservedWindow(rows, current, 300_000);
+    const maybeLong = maybeObservedWindow(rows, current, 3_600_000);
+    rows.push({
+      ...current,
+      rate: maybeShort?.rate ?? null,
+      trend: maybeLong?.rate ?? null,
+      shares: maybeLong?.shares ?? null,
+    });
+  }
+  const end = rows[rows.length - 1];
+  assert.ok(end.time - rows[0].time >= 3_600_000 && BigInt(end.accepted) > 0n);
+  assert.ok(isDeepStrictEqual(live, rows.slice(-241)), "Source and published measurements disagree");
+  return rows;
+}
+
+function expectedHistory(rows: Sample[], range: Period) {
+  const span = rangeDuration(range);
+  const start = rows[rows.length - 1].time - span;
+  const bins = new Map<number, HistoryPoint>();
+  for (const { time, rate, trend, shares } of rows) {
+    if (time < start) continue;
+    const bin = Math.floor((time - start) / (span / 360));
+    // Earlier complete readings outrank newer incomplete ones in the same bin.
+    if (rate === null && bins.get(bin)?.rate != null) continue;
+    bins.set(bin, { time, rate, trend, shares, segment: rows[0].time });
+  }
+  return [...bins.values()];
+}
+
 // Use the actual baseline timestamp, including any jitter in the retarget run.
 function verifyWindow(samples: Sample[], span: number, field: "rate" | "trend") {
   const end = samples[samples.length - 1];
-  const base = samples.findLast((sample) => sample.time <= end.time - span);
-  if (!base && field === "rate") {
+  const maybeReading = maybeObservedWindow(samples, end, span);
+  if (!maybeReading && field === "rate") {
     assert.equal(end.rate, null);
     return;
   }
-  assert.ok(base);
-  const work = BigInt(end.difficulty) - BigInt(base.difficulty);
-  assert.ok(work > 0n && work <= BigInt(Number.MAX_SAFE_INTEGER));
-  assert.equal(end[field], (Number(work) * 2 ** 32 * 1000) / (end.time - base.time));
-  if (field === "trend")
-    assert.equal(BigInt(end.shares ?? -1), BigInt(end.accepted) - BigInt(base.accepted));
+  assert.ok(maybeReading && maybeReading.rate > 0);
+  assert.equal(end[field], maybeReading.rate);
+  if (field === "trend") assert.equal(end.shares, maybeReading.shares);
 }
 
 function activity(samples: Sample[], scenario: Scenario) {
-  if (scenario === "week") assert.equal(samples.length, 241);
+  if (scenario !== "retarget") assert.equal(samples.length, 241);
   else assert.ok(samples.length >= 3 && samples.length <= 241);
-  verifyWindow(samples, 300_000, "rate");
-  const deltas = samples.slice(1).flatMap((sample, i) => {
+  if (scenario !== "hour") verifyWindow(samples, 300_000, "rate");
+  const intervals = samples.slice(1).map((sample, i) => {
     const accepted = BigInt(sample.accepted) - BigInt(samples[i].accepted);
     const work = BigInt(sample.difficulty) - BigInt(samples[i].difficulty);
-    return accepted > 0n ? [[String(accepted), String(work)]] : [];
+    return [String(accepted), String(work)];
   });
+  const deltas = intervals.filter(([count]) => count !== "0");
   if (scenario === "retarget") {
     assert.equal(samples[0].accepted, "0");
     assert.equal(samples[0].difficulty, "0");
@@ -65,10 +126,10 @@ function activity(samples: Sample[], scenario: Scenario) {
       ["1", "2"],
       ["1", "1"],
     ]);
-  } else {
+  } else if (scenario === "week") {
     verifyWindow(samples, 3_600_000, "trend");
   }
-  return deltas;
+  return { deltas, intervals };
 }
 
 /** Validate a flat, downloaded publication before staging only its five aggregate projections. */
@@ -77,7 +138,11 @@ export async function prepareArchive(directory: string, scenario: Scenario) {
   const raw = await readBlob(directory, "ordinary.json");
   const live = parseOrdinary(raw, "regtest", Date.now());
   assert.ok(isDeepStrictEqual(raw, live), "Unexpected fields or a mixed segment");
-  const deltas = activity(live.samples, scenario);
+  const maybeRows =
+    scenario === "hour"
+      ? verifyHour(await readBlob(directory, "observations.json"), live.samples)
+      : undefined;
+  const { deltas, intervals } = activity(live.samples, scenario);
   const end = live.samples[live.samples.length - 1];
   const root = await mkdtemp(join(tmpdir(), "dashboard-proof-"));
   try {
@@ -99,6 +164,11 @@ export async function prepareArchive(directory: string, scenario: Scenario) {
       assert.ok(latest);
       for (const key of ["time", "rate", "trend", "shares"] as const)
         assert.equal(latest[key], end[key]);
+      if (maybeRows)
+        assert.ok(
+          isDeepStrictEqual(history.points, expectedHistory(maybeRows, range)),
+          "Published history differs from original observations",
+        );
       if (scenario === "week") {
         const first = history.points[0];
         const span = rangeDuration(range);
@@ -118,7 +188,7 @@ export async function prepareArchive(directory: string, scenario: Scenario) {
       end.rate ??
       (Number(BigInt(end.difficulty) - BigInt(live.samples[0].difficulty)) * 2 ** 32 * 1000) /
         (end.time - live.samples[0].time);
-    return { read, deltas, end, counts, liveRate };
+    return { read, deltas, end, counts, liveRate, intervals, scenario };
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -206,15 +276,23 @@ async function verifyScreen(browser: Browser, url: URL, archive: Archive, width:
     await button("Latest").click();
   }
   await navigate("Activity");
-  await page.getByTestId("work-interval").first().waitFor();
-  assert.deepEqual(
-    await page.getByTestId("accepted-delta").allTextContents(),
-    deltas.map((row) => row[0]),
-  );
-  assert.deepEqual(
-    await page.getByTestId("work-delta").allTextContents(),
-    deltas.map((row) => row[1]),
-  );
+  if (deltas.length) await page.getByTestId("work-interval").first().waitFor();
+  else await page.getByText("No accepted work intervals recorded yet.", { exact: true }).waitFor();
+  const checkRows = async (rows: string[][]) => {
+    assert.deepEqual(
+      await page.getByTestId("accepted-delta").allTextContents(),
+      rows.map((row) => row[0]),
+    );
+    assert.deepEqual(
+      await page.getByTestId("work-delta").allTextContents(),
+      rows.map((row) => row[1]),
+    );
+  };
+  await checkRows(deltas);
+  if (archive.scenario === "hour") {
+    await button("All intervals").click();
+    await checkRows(archive.intervals);
+  }
   await checkWidth();
   assert.equal(seen.size, 5);
   assert.equal(failed, false);
@@ -238,8 +316,12 @@ async function run(archive: Archive) {
 
 if (import.meta.main) {
   const [directory, scenario, ...extra] = process.argv.slice(2);
-  if (!directory || extra.length || (scenario !== "retarget" && scenario !== "week")) {
-    console.error("Usage: bun aws-rehearsal-proof.ts DIRECTORY retarget|week");
+  if (
+    !directory ||
+    extra.length ||
+    (scenario !== "retarget" && scenario !== "week" && scenario !== "hour")
+  ) {
+    console.error("Usage: bun aws-rehearsal-proof.ts DIRECTORY retarget|week|hour");
     process.exitCode = 1;
   } else {
     let phase = "archive validation";
