@@ -35,3 +35,113 @@
     font-size: 22px;
   }
 }
+.regtest .range-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 14px;
+}
+.regtest .range-toolbar .segments {
+  margin: 0;
+}
+.regtest.ambient .range-toolbar {
+  justify-content: center;
+}
+.regtest .archive-header,
+.regtest .live-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.regtest .live-label {
+  margin: 24px 0 0 2px;
+}
+.regtest .archive-header button {
+  flex-shrink: 0;
+}
+.regtest .archive-header button[disabled] {
+  opacity: 0.55;
+}
+.regtest .archive-header + .chartHead {
+  margin-top: 8px;
+}
+.regtest .archive-empty {
+  color: var(--muted);
+  line-height: 1.6;
+  padding-block: 16px;
+}
+.regtest .archive-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.regtest .archive-summary span {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+}
+.regtest .archive-summary b {
+  color: var(--white);
+  font-weight: 550;
+}
+.regtest .archive-point {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.regtest .archive-tooltip {
+  left: auto;
+  right: 10px;
+  width: min(200px, 100%);
+}
+.regtest .archive-tooltip.archive-left {
+  right: auto;
+  left: 10px;
+}
+.regtest .trend-key {
+  border-top: 2px dashed var(--blue);
+}
+@media (max-width: 680px) {
+  .regtest .archive-detail {
+    display: none;
+  }
+  .regtest .archive-summary {
+    width: 100%;
+    font-size: 12px;
+  }
+  .regtest .range-toolbar .segments button {
+    width: auto;
+  }
+  .regtest .archive .chartHead {
+    flex-direction: column;
+  }
+  .regtest .archive .graph {
+    padding-inline: 44px 20px;
+  }
+  .regtest .archive .gridline span {
+    font-size: 9px;
+  }
+}
+.regtest .archive-asof {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.regtest .archive-header .fit {
+  margin-left: auto;
+  padding: 8px 10px;
+  border: 1px solid #30333a;
+  border-radius: 8px;
+  color: #e2e6ef;
+}
+.regtest .archive-header .fit[aria-pressed="true"] {
+  color: var(--orange);
+}

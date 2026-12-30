@@ -88,6 +88,7 @@ export function axisUnit(max: number) {
 /** A relative, read-only endpoint available only on the local regtest server. */
 export function createRegtestFeed(now: Accessor<number>, paused: Accessor<boolean>) {
   const [maybeSnapshot, save] = createSignal<Snapshot>();
+  const [archive, setArchive] = createSignal(false);
   const [failed, fail] = createSignal(false);
   onMount(() => {
     let disposed = false;
@@ -104,13 +105,14 @@ export function createRegtestFeed(now: Accessor<number>, paused: Accessor<boolea
           if (!response.ok) throw Error("Collector unavailable");
           const snapshot = parseSnapshot(await response.json(), Date.now());
           if (disposed || paused()) return;
+          setArchive(response.headers.get("X-Stats-Source") === "archive");
           save(snapshot);
           fail(false);
         }
       } catch {
         if (!disposed) fail(true);
       } finally {
-        if (!disposed) timer = window.setTimeout(poll, 2000);
+        if (!disposed && !archive()) timer = window.setTimeout(poll, 2000);
       }
     }
     void poll();
@@ -122,8 +124,9 @@ export function createRegtestFeed(now: Accessor<number>, paused: Accessor<boolea
   });
   const latest = createMemo(() => maybeSnapshot()?.samples.at(-1));
   const age = () => now() - (latest()?.time ?? 0);
-  const stale = () => !!latest() && age() > delayedAfter;
+  const stale = () => !archive() && !!latest() && age() > delayedAfter;
   const status = () => {
+    if (archive()) return "Saved regtest";
     const mode = maybeSnapshot()?.mode;
     const label = mode === "strict" ? "Strict" : "Connecting";
     const state = paused() ? "Paused" : stale() ? "Data delayed" : failed() ? "Unavailable" : label;
@@ -134,6 +137,6 @@ export function createRegtestFeed(now: Accessor<number>, paused: Accessor<boolea
     return data ? estimates(data) : [];
   });
   const rateTH = () => (rates().at(-1)?.rate ?? 0) / 1e12;
-  return { maybeSnapshot, latest, age, stale, failed, status, rates, rateTH };
+  return { maybeSnapshot, latest, age, stale, failed, status, rates, rateTH, archive };
 }
 export type RegtestFeed = ReturnType<typeof createRegtestFeed>;

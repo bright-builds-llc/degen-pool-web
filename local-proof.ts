@@ -24,7 +24,32 @@ export async function openProof(url: string) {
     await browser.close();
     throw error;
   }
+  async function checkHistory(recovered: boolean) {
+    const response = await page.request.get(new URL("/stats/history/1H.json", url).href);
+    assert.ok(response.ok());
+    const { points } = await response.json();
+    const prior = points.findLast((p: { rate: number | null }) => p.rate !== null && p.rate > 0);
+    assert.ok(prior, "No completed five-minute rate");
+    if (recovered) {
+      assert.notEqual(points.at(-1).segment, prior.segment);
+      assert.equal(points.at(-1).rate, null);
+    }
+    await page.getByRole("button", { name: "1H", exact: true }).click();
+    await page.getByTestId("history-segment").first().waitFor();
+    await page.screenshot({
+      path: recovered
+        ? "output/playwright/history-recovered.png"
+        : "output/playwright/history-before.png",
+    });
+    await page.getByRole("button", { name: "Live", exact: true }).click();
+    console.log(
+      recovered
+        ? "History restored across collector restart."
+        : "Verified five-minute history in Ambient.",
+    );
+  }
   return {
+    checkHistory,
     close: () => browser.close(),
     async checkDelayed() {
       await waitFor("feed-status", "Data delayed");
@@ -71,6 +96,7 @@ export async function openProof(url: string) {
       } else {
         // The first post-outage reading is a baseline, never a spike.
         assert.equal(await page.locator(".rate").count(), 0);
+        await checkHistory(true);
         await page.getByRole("button", { name: "Activity", exact: true }).click();
         await page.getByRole("heading", { name: "Sample activity" }).waitFor();
         await page.screenshot({ path: "output/playwright/regtest-recovered.png" });

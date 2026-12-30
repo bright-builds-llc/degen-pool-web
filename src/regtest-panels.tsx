@@ -1,7 +1,10 @@
-import { createMemo, Show, For } from "solid-js";
+import { createMemo, createSignal, Show, For } from "solid-js";
 import { ShieldCheck, Trophy, Timer, Activity, ArrowRight } from "lucide-solid";
 import { axisUnit, type RegtestFeed } from "./regtest";
 import { Chart } from "./chart";
+import { maybeInitialRange } from "./history";
+import { HistoryPanel } from "./history-panel";
+import { ranges, type Range } from "./feed";
 import "./regtest.css";
 
 type Props = {
@@ -18,6 +21,7 @@ type Props = {
 
 export function RegtestPanels(p: Props) {
   const data = p.feed;
+  const [maybeRange, setRange] = createSignal<Range | undefined>(maybeInitialRange(location.search));
 
   const scale = createMemo(() => axisUnit(data.rates().reduce((max, s) => Math.max(max, s.rate), 0)));
   const points = createMemo(() =>
@@ -47,23 +51,41 @@ export function RegtestPanels(p: Props) {
           {data.latest() ? updated() : "Waiting for Hydrapool"}
         </p>
       </Show>
-      <Show
-        when={data.latest()}
-        fallback={<section class="panel notice">Collecting data · Local Hydrapool</section>}
-      >
-        {(s) => (
-          <>
-            <Show when={!p.activity}>
+      <Show when={!p.activity}>
+        <div class="range-toolbar">
+          <fieldset class="segments" aria-label="Chart range">
+            <button type="button" aria-pressed={!maybeRange()} onClick={() => setRange(undefined)}>
+              {data.archive() ? "Latest" : "Live"}
+            </button>
+            <For each={Object.keys(ranges) as Range[]}>
+              {(r) => (
+                <button type="button" aria-pressed={r === maybeRange()} onClick={() => setRange(r)}>
+                  {r}
+                </button>
+              )}
+            </For>
+          </fieldset>
+        </div>
+        <Show
+          when={maybeRange()}
+          keyed
+          fallback={
+            <Show
+              when={data.latest()}
+              fallback={<section class="panel notice">Collecting data · Local Hydrapool</section>}
+            >
               <Show
                 when={points().length > 0}
                 fallback={
                   <section class="panel notice">
-                    Collecting data · Waiting for accepted work or a full five-minute window
+                    {data.archive()
+                      ? "The saved segment has no rate estimate."
+                      : "Collecting data · Waiting for accepted work or a full five-minute window"}
                   </section>
                 }
               >
                 <Chart
-                  paused={p.paused || data.stale() || data.failed()}
+                  paused={p.paused || data.archive() || data.stale() || data.failed()}
                   points={points()}
                   maybeRegtest={{ unit: scale().unit, status: data.status() }}
                   about={p.about}
@@ -71,6 +93,21 @@ export function RegtestPanels(p: Props) {
                   toggleZone={p.toggleZone}
                 />
               </Show>
+            </Show>
+          }
+        >
+          {(range) => <HistoryPanel range={range} local={p.local} toggleZone={p.toggleZone} />}
+        </Show>
+        <Show when={maybeRange() && data.latest()}>
+          <p class="live-label">
+            {data.archive() ? "Saved counters" : "Current pool counters"} · {updated()}
+          </p>
+        </Show>
+      </Show>
+      <Show when={data.latest()}>
+        {(s) => (
+          <>
+            <Show when={!p.activity}>
               <div class="metrics">
                 <button type="button" class="panel stat mint" onClick={p.about}>
                   <span>
@@ -104,10 +141,16 @@ export function RegtestPanels(p: Props) {
                   </span>
                   <strong>
                     {s().lastShare
-                      ? `${Math.max(0, Math.floor((p.now - s().lastShare) / 1000))}s ago`
+                      ? `${Math.max(0, Math.floor(((data.archive() ? s().time : p.now) - s().lastShare) / 1000))}s ago`
                       : "—"}
                   </strong>
-                  <small>{s().lastShare ? "Last accepted share" : "No shares yet"}</small>
+                  <small>
+                    {!s().lastShare
+                      ? "No shares yet"
+                      : data.archive()
+                        ? "At last sample"
+                        : "Last accepted share"}
+                  </small>
                 </button>
               </div>
             </Show>
@@ -173,8 +216,14 @@ export function RegtestHelp() {
         fluctuate sharply.
       </p>
       <p>
-        Sample activity lists cumulative counters. History starts again after a restart, a counter reset
-        or a gap longer than ten seconds. The last good reading stays visible during interruptions.
+        Sample activity lists cumulative counters. The live estimate starts again after a restart, a
+        counter reset or a gap longer than ten seconds. The last good reading stays visible during
+        interruptions.
+      </p>
+      <p>
+        Select a time range to load recorded samples. Refresh to fetch the latest history. A gap
+        separates disconnected runs. Historical estimates require five continuous minutes of work
+        observations. The trend and share count require a full hour.
       </p>
     </>
   );

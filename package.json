@@ -14,7 +14,8 @@
     "smoke": "bun smoke.ts",
     "build:regtest": "vite build --mode regtest --outDir output/regtest",
     "regtest": "bun run build:regtest && bun local-run.ts",
-    "regtest:verify": "bun run build:regtest && bun local-run.ts --verify"
+    "regtest:verify": "bun run build:regtest && bun local-run.ts --verify",
+    "regtest:history": "vite build --mode regtest --outDir output/regtest-archive && bun local-history.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",

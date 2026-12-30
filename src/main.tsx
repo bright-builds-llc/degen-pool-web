@@ -11,6 +11,8 @@ import "./base.css";
 import "./chart.css";
 import "./layouts.css";
 
+const LocalPanels = import.meta.env.MODE === "regtest" ? RegtestPanels : undefined;
+const LocalHelp = import.meta.env.MODE === "regtest" ? RegtestHelp : undefined;
 const source = "https://github.com/bright-builds-llc/degen-pool-web";
 declare const __PROVENANCE__: { version: string; commit: string; built: string; run: string };
 const build = __PROVENANCE__;
@@ -107,7 +109,10 @@ function Dashboard() {
     Math.max(0, Math.floor((maybeFeed ? maybeFeed.age() : now() - origin - tick() * step) / 1000));
   const frozen = () =>
     paused() ||
-    Boolean(maybeFeed && (!maybeFeed.rates().length || maybeFeed.stale() || maybeFeed.failed()));
+    Boolean(
+      maybeFeed &&
+        (maybeFeed.archive() || !maybeFeed.rates().length || maybeFeed.stale() || maybeFeed.failed()),
+    );
   const toggleLabel = () => `${paused() ? "Resume" : "Pause"} ${maybeFeed ? "updates" : "simulation"}`;
   let dialog!: HTMLDialogElement;
   const open = (isStory: boolean) => {
@@ -137,9 +142,11 @@ function Dashboard() {
       <h1>{activity() ? "Pool activity" : "Pool overview"}</h1>
       <div class="subtitle">
         <Bitcoin size={16} /> {maybeFeed ? "Local Hydrapool" : "Bitcoin solo mining"} <i />{" "}
-        <Show when={!maybeFeed || maybeFeed.latest()} fallback="Waiting for samples">
-          {!maybeFeed && age() >= 60 ? "Data delayed · " : ""}Updated{" "}
-          {age() === 0 ? "just now" : `${age()}s ago`}
+        <Show when={!maybeFeed?.archive()} fallback="Saved observations">
+          <Show when={!maybeFeed || maybeFeed.latest()} fallback="Waiting for samples">
+            {!maybeFeed && age() >= 60 ? "Data delayed · " : ""}Updated{" "}
+            {age() === 0 ? "just now" : `${age()}s ago`}
+          </Show>
         </Show>
       </div>
     </div>
@@ -208,17 +215,19 @@ function Dashboard() {
             <span data-testid="feed-status">
               {maybeFeed ? maybeFeed.status() : paused() ? "Demo paused" : "Synthetic data"}
             </span>
-            <button
-              type="button"
-              aria-label={toggleLabel()}
-              title={toggleLabel()}
-              onClick={() => {
-                pause(!paused());
-                update();
-              }}
-            >
-              {paused() ? <Play size={14} /> : <Pause size={14} />}
-            </button>
+            <Show when={!maybeFeed?.archive()}>
+              <button
+                type="button"
+                aria-label={toggleLabel()}
+                title={toggleLabel()}
+                onClick={() => {
+                  pause(!paused());
+                  update();
+                }}
+              >
+                {paused() ? <Play size={14} /> : <Pause size={14} />}
+              </button>
+            </Show>
           </div>
           <button
             type="button"
@@ -245,32 +254,27 @@ function Dashboard() {
           <Energy rateTH={rateTH()} paused={frozen() || story()} />
           <Show when={!ambient()}>{heading()}</Show>
         </div>
-        <Show
-          when={maybeFeed}
-          fallback={
-            <>
-              <Show when={!activity()}>
-                {chart()}
-                {metrics()}
-              </Show>
-              <Show when={!ambient()}>{table()}</Show>
-            </>
-          }
-        >
-          {(feed) => (
-            <RegtestPanels
-              feed={feed()}
-              now={now()}
-              paused={paused()}
-              local={local()}
-              toggleZone={() => setLocal(!local())}
-              about={() => open(false)}
-              open={() => go("activity")}
-              ambient={ambient()}
-              activity={activity()}
-            />
-          )}
-        </Show>
+        {LocalPanels && maybeFeed ? (
+          <LocalPanels
+            feed={maybeFeed}
+            now={now()}
+            paused={paused()}
+            local={local()}
+            toggleZone={() => setLocal(!local())}
+            about={() => open(false)}
+            open={() => go("activity")}
+            ambient={ambient()}
+            activity={activity()}
+          />
+        ) : (
+          <>
+            <Show when={!activity()}>
+              {chart()}
+              {metrics()}
+            </Show>
+            <Show when={!ambient()}>{table()}</Show>
+          </>
+        )}
       </main>
       <Footer about={() => open(true)} />
       <dialog
@@ -285,7 +289,7 @@ function Dashboard() {
           <button type="button" class="square close" aria-label="Close" onClick={() => dialog.close()}>
             <X size={18} />
           </button>
-          <Show when={story()} fallback={maybeFeed ? <RegtestHelp /> : <Definitions />}>
+          <Show when={story()} fallback={LocalHelp ? <LocalHelp /> : <Definitions />}>
             <Story rateTH={rateTH()} paused={frozen()} />
           </Show>
         </div>

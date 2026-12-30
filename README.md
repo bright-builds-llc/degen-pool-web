@@ -25,7 +25,7 @@ The second reading of **DE Gen** comes from **D**igital **E**nergy **Gen**erator
 
 ## Development
 
-To observe real local work, follow the [isolated Hydrapool regtest guide](REGTEST.md). This opt-in rehearsal is separate from the synthetic build and the release workflow.
+To observe real local work, follow the [isolated Hydrapool regtest guide](REGTEST.md). Use `bun run regtest:history` to browse the last seven days of saved local statistics without starting a miner. Both commands are separate from the synthetic build and release workflow.
 
 Use Bun 1.4.2 and Google Chrome for the browser checks. Run `bun install --frozen-lockfile` and `bun run dev`, then visit [the local site](http://127.0.0.1:5187/). Run `bun run preview:offline` to create a standalone copy in `output/Degen-Pool.html`.
 
