@@ -7,6 +7,10 @@ import {
 } from "./ordinary";
 import { createMemo, createSignal, onCleanup, onMount, type Accessor } from "solid-js";
 
+import { parseBundle, privateBundle } from "./edge";
+import type { Range } from "./feed";
+import type { HistoryWindow } from "./history";
+
 export type Sample = {
   time: number;
   started: number;
@@ -96,7 +100,17 @@ export function axisUnit(max: number) {
 export function createLocalFeed(now: Accessor<number>, paused: Accessor<boolean>, source: Source) {
   const ordinary = source.mode === "ordinary-solo";
   const network = source.network === "mainnet" ? "Mainnet" : "Regtest";
-  const [maybeSnapshot, save] = createSignal<Snapshot | OrdinarySnapshot>();
+  const [maybeDelivery, save] = createSignal<{
+    snapshot: Snapshot | OrdinarySnapshot;
+    maybeHistories?: Map<Range, HistoryWindow>;
+  }>();
+  const maybeSnapshot = createMemo(() => maybeDelivery()?.snapshot);
+  const maybeHistory = (range: Range) => maybeDelivery()?.maybeHistories?.get(range);
+  const url = privateBundle
+    ? "/stats/pool.json"
+    : ordinary
+      ? "/stats/ordinary.json"
+      : "/stats/regtest.json";
   const [archive, setArchive] = createSignal(false);
   const [failed, fail] = createSignal(false);
   onMount(() => {
@@ -106,7 +120,8 @@ export function createLocalFeed(now: Accessor<number>, paused: Accessor<boolean>
     async function poll() {
       try {
         if (!paused()) {
-          const response = await fetch(ordinary ? "/stats/ordinary.json" : "/stats/regtest.json", {
+          const response = await fetch(url, {
+            credentials: "same-origin",
             cache: "no-store",
             redirect: "error",
             signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(4000)]),
@@ -115,13 +130,20 @@ export function createLocalFeed(now: Accessor<number>, paused: Accessor<boolean>
           const delivery = response.headers.get("X-Stats-Source");
           if (ordinary && delivery !== "live" && delivery !== "archive")
             throw Error("Unknown statistics source");
+          if (privateBundle && delivery !== "live") throw Error("Expected live publication");
           const json = await response.json();
-          const snapshot = ordinary
-            ? parseOrdinary(json, source.network, Date.now())
-            : parseSnapshot(json, Date.now());
           if (disposed || paused()) return;
-          setArchive(delivery === "archive");
-          save(snapshot);
+          if (privateBundle) {
+            const { snapshot, histories, generatedAt } = parseBundle(json, Date.now());
+            if (generatedAt < (latest()?.time ?? 0)) throw Error("Regressed publication");
+            save({ snapshot, maybeHistories: histories });
+          } else {
+            const snapshot = ordinary
+              ? parseOrdinary(json, source.network, Date.now())
+              : parseSnapshot(json, Date.now());
+            setArchive(delivery === "archive");
+            save({ snapshot });
+          }
           fail(false);
         }
       } catch {
@@ -170,6 +192,7 @@ export function createLocalFeed(now: Accessor<number>, paused: Accessor<boolean>
   const rateTH = () => (rates().at(-1)?.rate ?? 0) / 1e12;
   return {
     maybeSnapshot,
+    maybeHistory,
     latest,
     age,
     stale,

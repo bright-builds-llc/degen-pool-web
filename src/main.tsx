@@ -5,6 +5,7 @@ import { Chart } from "./chart";
 import { history, latestShares, type Range, step } from "./feed";
 import { Brand, Energy, Story } from "./identity";
 import { Activity, Metrics } from "./metrics";
+import { privateBundle } from "./edge";
 import { createLocalFeed } from "./regtest";
 import { maybeSource } from "./ordinary";
 import { RegtestPanels, RegtestHelp } from "./regtest-panels";
@@ -142,7 +143,9 @@ function Dashboard() {
     <div>
       <h1>{activity() ? "Pool activity" : "Pool overview"}</h1>
       <div class="subtitle">
-        <Bitcoin size={16} /> {maybeFeed ? "Local Hydrapool" : "Bitcoin solo mining"} <i />{" "}
+        <Bitcoin size={16} />{" "}
+        {privateBundle ? "Hosted Hydrapool" : maybeFeed ? "Local Hydrapool" : "Bitcoin solo mining"}{" "}
+        <i />{" "}
         <Show when={!maybeFeed?.archive()} fallback="Saved observations">
           <Show when={!maybeFeed || maybeFeed.latest()} fallback="Waiting for samples">
             {!maybeFeed && age() >= 60 ? "Data delayed · " : ""}Updated{" "}

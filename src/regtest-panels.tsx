@@ -5,6 +5,7 @@ import { axisUnit, type LocalFeed } from "./regtest";
 import { OrdinaryActivity } from "./ordinary-activity";
 import { Chart } from "./chart";
 import { maybeInitialRange } from "./history";
+import { privateBundle } from "./edge";
 import { HistoryPanel } from "./history-panel";
 import { ranges, type Range } from "./feed";
 import "./regtest.css";
@@ -78,7 +79,11 @@ export function RegtestPanels(p: Props) {
           fallback={
             <Show
               when={data.latest()}
-              fallback={<section class="panel notice">Collecting data · Local Hydrapool</section>}
+              fallback={
+                <section class="panel notice">
+                  Collecting data · {privateBundle ? "Hosted Hydrapool" : "Local Hydrapool"}
+                </section>
+              }
             >
               <Show
                 when={points().length > 0}
@@ -103,7 +108,13 @@ export function RegtestPanels(p: Props) {
           }
         >
           {(range) => (
-            <HistoryPanel source={data.source} range={range} local={p.local} toggleZone={p.toggleZone} />
+            <HistoryPanel
+              maybeBundledHistory={data.maybeHistory(range)}
+              source={data.source}
+              range={range}
+              local={p.local}
+              toggleZone={p.toggleZone}
+            />
           )}
         </Show>
         <Show when={maybeRange() && data.latest()}>
@@ -270,7 +281,10 @@ export function RegtestHelp() {
           means the full measurement is unavailable.
         </p>
         <p>
-          History shows complete five-minute and one-hour windows. Refresh it to fetch a new snapshot.
+          History shows complete five-minute and one-hour windows.{" "}
+          {privateBundle
+            ? "All four time ranges update with the live feed."
+            : "Refresh it to fetch a new snapshot."}{" "}
           The alert appears after 60 seconds without fresh live data.
         </p>
       </>

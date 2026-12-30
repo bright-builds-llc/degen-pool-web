@@ -258,3 +258,17 @@
     white-space: normal;
   }
 }
+.ordinary .interval-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ordinary .activityTools a {
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  padding-block: 8px;
+}
+.ordinary .activityTools a:hover {
+  color: var(--orange);
+}

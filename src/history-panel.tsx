@@ -10,10 +10,17 @@ import {
   maybeFitReadings,
   segments,
 } from "./history";
+import { privateBundle } from "./edge";
 import type { Source } from "./ordinary";
 import { axisUnit } from "./regtest";
 
-type HistoryProps = { source: Source; range: Range; local: boolean; toggleZone: () => void };
+type HistoryProps = {
+  maybeBundledHistory?: HistoryWindow;
+  source: Source;
+  range: Range;
+  local: boolean;
+  toggleZone: () => void;
+};
 type PlotProps = { history: HistoryWindow; local: boolean; toggleZone: () => void };
 
 function stamp(time: number, local: boolean) {
@@ -247,9 +254,10 @@ function HistoryPlot(p: PlotProps) {
   );
 }
 
-/** History is fetched only on selection or explicit refresh, independently of live polling. */
+/** The authenticated build receives all ranges with the live feed. Local files load on demand. */
 export function HistoryPanel(p: HistoryProps) {
-  const [maybeHistory, setHistory] = createSignal<HistoryWindow>();
+  const [maybeLocalHistory, setHistory] = createSignal<HistoryWindow>();
+  const maybeHistory = () => (privateBundle ? p.maybeBundledHistory : maybeLocalHistory());
   const [fitted, setFitted] = createSignal(false);
   const maybeFit = createMemo(() => {
     const data = maybeHistory();
@@ -277,11 +285,12 @@ export function HistoryPanel(p: HistoryProps) {
       if (!cancel.signal.aborted) setPending(false);
     }
   }
-  onMount(() => void refresh());
+  if (!privateBundle) onMount(() => void refresh());
   onCleanup(() => cancel.abort());
   const status = createMemo(() => {
     const latest = maybeHistory()?.points.at(-1);
     if (pending()) return "Loading history…";
+    if (privateBundle && !maybeHistory()) return "Waiting for history…";
     const n = maybeHistory()?.points.length ?? 0;
     const label = latest
       ? `Last sample ${stamp(latest.time, p.local).full} · ${n} ${n === 1 ? "sample" : "samples"}`
@@ -304,16 +313,18 @@ export function HistoryPanel(p: HistoryProps) {
             {fitted() ? "Full range" : "Fit readings"}
           </button>
         </Show>
-        <button
-          type="button"
-          aria-label="Refresh history"
-          title="Refresh history"
-          class="square"
-          disabled={pending()}
-          onClick={refresh}
-        >
-          <RefreshCw size={16} />
-        </button>
+        <Show when={!privateBundle}>
+          <button
+            type="button"
+            aria-label="Refresh history"
+            title="Refresh history"
+            class="square"
+            disabled={pending()}
+            onClick={refresh}
+          >
+            <RefreshCw size={16} />
+          </button>
+        </Show>
       </div>
       <Show when={(fitted() && maybeFit()) || maybeHistory()} keyed>
         {(data) => (

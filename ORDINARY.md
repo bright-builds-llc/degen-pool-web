@@ -29,3 +29,15 @@ Rates are derived from assigned difficulty over the observed interval. The first
 The infrastructure rehearsal fetches one complete generation through an authenticated reader. It runs `bun aws-rehearsal-proof.ts DIRECTORY retarget` for captured or fresh work and `bun aws-rehearsal-proof.ts DIRECTORY week` for the separate seven-day fixture. Neither test connects the public website to AWS statistics. The browser can only request the five allowlisted projections from a temporary loopback origin.
 
 To inspect a verified two-block result after the temporary stack is gone, build the local viewer with `bunx --no-install vite build --mode ordinary-regtest --outDir output/aws-rehearsal` and run `bun aws-rehearsal-view.ts DIRECTORY`. Supply the private window's flat `retarget` export directory. Open [saved AWS activity](http://127.0.0.1:5195/?view=activity). The viewer validates network, mode, timestamp, work deltas and rates before serving a frozen copy. Stop it with Ctrl-C. Never publish the private window or use a real operator's data as a fixture.
+
+For the measured hour, run `bun aws-rehearsal-proof.ts DIRECTORY hour` or `bun aws-rehearsal-view.ts DIRECTORY hour` against the private `hour/` directory. The [saved hour](http://127.0.0.1:5196/?range=1H) uses `observations.json` for verification only. It serves the same five projections as the local archive.
+
+## Authenticated edge rehearsal
+
+Use a separate staging distribution with restricted viewer access for the entire site. Build the isolated client with `VITE_POOL_BUNDLE=1 bunx --no-install vite build --mode ordinary-regtest --outDir output/private-hosted`. The flag is ignored outside ordinary regtest mode. Keep credentials out of the build.
+
+Every 15 seconds the browser requests `/stats/pool.json` on the same origin. The response must carry `X-Stats-Source: live` and exactly five keys, `ordinary.json`, `1H.json`, `6H.json`, `24H.json` and `7D.json`. The latest sample and all four history tails must agree. Selecting a range reads that same publication. A failed request preserves the last good readings, which become delayed after 60 seconds.
+
+The operator supplies a short-lived CloudFront cookie set to `bun edge-proof.ts` over standard input as JSON with an HTTPS `origin` and a `cookies` object keyed by cookie name. Use the exact distribution origin without a trailing slash. Never pass credentials as command arguments or save them in logs. The check requires anonymous HTTP 403 responses for the page and statistics, then verifies the signed dashboard in Chrome at 1,366 and 390 pixels. Run it with a sample under 35 seconds old, or use `--delayed` during an intentional suspension once the retained reading is more than 60 seconds old.
+
+To check recovery on the running private distribution, pipe the same short-lived input to `bun edge-recovery.ts`. The check removes cookies from a single browser context, confirms a real 403 leaves the counters visible with an unavailable notice, restores credentials, then requires a newer reading from the same pool process.
