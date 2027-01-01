@@ -86,3 +86,43 @@ for (const key of ["rate", "trend", "shares"]) {
     expect(parse).toThrow();
   });
 }
+
+const mainnet = Object.fromEntries(
+  Object.entries(publication).map(([name, file]) => [name, { ...file, network: "mainnet" }]),
+);
+
+test("private mainnet accepts all five projections when explicitly selected", () => {
+  const bundle = parseBundle(mainnet, reading.time, "mainnet");
+  expect(bundle.snapshot.network).toBe("mainnet");
+  expect(bundle.histories.size).toBe(4);
+});
+
+test("the default parser stays pinned to regtest even for a complete mainnet publication", () => {
+  expect(() => parseBundle(mainnet, reading.time)).toThrow();
+});
+
+test("the private mainnet reader never accepts a complete regtest publication", () => {
+  expect(() => parseBundle(publication, reading.time, "mainnet")).toThrow();
+});
+
+for (const [name, wrong] of Object.entries(publication)) {
+  test(`a regtest ${name} invalidates the entire mainnet publication`, () => {
+    // Arrange
+    const mixed = { ...mainnet, [name]: wrong };
+    // Act
+    const parse = () => parseBundle(mixed, reading.time, "mainnet");
+    // Assert
+    expect(parse).toThrow();
+  });
+}
+
+test("the private mainnet reader rejects data after the sixty second freshness boundary", () => {
+  const parse = (age: number) => parseBundle(mainnet, reading.time + age, "mainnet");
+  expect(parse(60_000).generatedAt).toBe(reading.time);
+  expect(() => parse(60_001)).toThrow("Stale publication");
+});
+
+test("a labeled offline fixture can never be consumed as live mainnet statistics", () => {
+  const envelope = { fixture: true, bundle: mainnet };
+  expect(() => parseBundle(envelope, reading.time, "mainnet")).toThrow();
+});

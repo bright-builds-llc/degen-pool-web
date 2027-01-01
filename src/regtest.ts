@@ -134,7 +134,7 @@ export function createLocalFeed(now: Accessor<number>, paused: Accessor<boolean>
           const json = await response.json();
           if (disposed || paused()) return;
           if (privateBundle) {
-            const { snapshot, histories, generatedAt } = parseBundle(json, Date.now());
+            const { snapshot, histories, generatedAt } = parseBundle(json, Date.now(), source.network);
             if (generatedAt < (latest()?.time ?? 0)) throw Error("Regressed publication");
             save({ snapshot, maybeHistories: histories });
           } else {

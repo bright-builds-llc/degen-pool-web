@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseAccess } from "./edge-proof";
+import { parseAccess, selectProof } from "./edge-proof";
 
 const origin = "https://dexample.cloudfront.net";
 const cookies = {
@@ -43,4 +43,17 @@ test("the viewer refuses an incomplete cookie set", () => {
 test("the viewer refuses cookie value injection", () => {
   const access = { origin, cookies: { ...cookies, "CloudFront-Signature": "test;other=private" } };
   expect(() => parseAccess(access)).toThrow();
+});
+
+test("the default proof uses regtest", () => {
+  expect(selectProof([])).toEqual({ network: "regtest", delayed: false });
+});
+test("an explicit private flag selects a mainnet proof", () => {
+  expect(selectProof(["--private-mainnet"])).toEqual({ network: "mainnet", delayed: false });
+});
+test("no stale cold start is allowed for mainnet", () => {
+  expect(() => selectProof(["--private-mainnet", "--delayed"])).toThrow();
+});
+test("unrecognized proof arguments fail closed", () => {
+  expect(() => selectProof(["--mainnet"])).toThrow();
 });

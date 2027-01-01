@@ -1,10 +1,13 @@
 // Exercise a real CloudFront denial in one viewer while other readers stay live.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { parseAccess } from "./edge-proof";
+import { parseAccess, selectProof } from "./edge-proof";
 import { parseBundle } from "./src/edge";
 
 async function verify() {
+  const { network, delayed } = selectProof(process.argv.slice(2));
+  assert.ok(!delayed);
+  const label = network === "mainnet" ? /^Ordinary · Mainnet$/ : /^Ordinary · Regtest$/;
   const { origin, jar } = parseAccess(JSON.parse(await Bun.stdin.text()));
   const url = origin + "/stats/pool.json";
   const browser = await chromium.launch({ channel: "chrome" });
@@ -26,14 +29,14 @@ async function verify() {
       Promise.all(["accepted", "difficulty", "best"].map((id) => page.getByTestId(id).innerText()));
     const latest = async (response: import("playwright-core").Response) => {
       assert.equal(response.status(), 200);
-      const row = parseBundle(await response.json(), Date.now()).snapshot.samples.at(-1);
+      const row = parseBundle(await response.json(), Date.now(), network).snapshot.samples.at(-1);
       assert.ok(row && Date.now() - row.time < 35000);
       return row;
     };
 
     const [first] = await Promise.all([page.waitForResponse(url), page.goto(origin)]);
     const start = await latest(first);
-    await status.filter({ hasText: /^Ordinary · Regtest$/ }).waitFor();
+    await status.filter({ hasText: label }).waitFor();
     const prior = await counters();
     assert.deepEqual(prior, [start.accepted, start.difficulty, start.best]);
 
@@ -46,7 +49,7 @@ async function verify() {
 
     await context.addCookies(jar);
     const end = await latest(await page.waitForResponse(url));
-    await status.filter({ hasText: /^Ordinary · Regtest$/ }).waitFor();
+    await status.filter({ hasText: label }).waitFor();
     assert.equal(end.started, start.started);
     assert.ok(end.time > start.time);
     assert.deepEqual(await counters(), [end.accepted, end.difficulty, end.best]);

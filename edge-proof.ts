@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { parseBundle } from "./src/edge";
+import type { Network } from "./src/ordinary";
+import { minuteIntervals } from "./src/ordinary-rows";
 import { ordinaryDelayed, ordinaryEstimates, ordinaryIntervals } from "./src/ordinary";
 
 const required = ["CloudFront-Policy", "CloudFront-Signature", "CloudFront-Key-Pair-Id"];
@@ -33,7 +35,8 @@ function verifyReading(display: string, expected: number | null) {
   assert.equal(value, scaled > 0 && scaled < 0.01 ? "<0.01" : scaled.toFixed(2));
 }
 
-async function inspect(
+/** Compare a rendered dashboard with one validated publication. */
+export async function inspectDashboard(
   page: Page,
   width: number,
   data: ReturnType<typeof parseBundle>,
@@ -49,9 +52,11 @@ async function inspect(
   const checkWidth = async () =>
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
   await page.getByTestId("accepted").waitFor();
+  const network = snapshot.network === "mainnet" ? "Mainnet" : "Regtest";
+  const label = `Ordinary · ${network}`;
   assert.equal(
     await page.getByTestId("feed-status").innerText(),
-    delayed ? "Ordinary · Regtest · Data delayed" : "Ordinary · Regtest",
+    delayed ? `${label} · Data delayed` : label,
   );
   if (delayed) await page.locator(".panel.notice").filter({ hasText: "Data delayed" }).waitFor();
   assert.equal(await page.evaluate(() => document.cookie), "");
@@ -82,7 +87,8 @@ async function inspect(
     await button("Live").click();
   }
   await navigate("Activity");
-  const intervals = ordinaryIntervals(snapshot);
+  const intervals =
+    snapshot.network === "mainnet" ? minuteIntervals(snapshot) : ordinaryIntervals(snapshot);
   for (const all of [false, true]) {
     if (all) await button("All intervals").click();
     const shown = intervals.filter((row) => all || row.accepted !== "0");
@@ -95,12 +101,22 @@ async function inspect(
   await checkWidth();
 }
 
+/** A live mainnet check requires an explicit selection. The delayed cold-load proof is regtest only. */
+export function selectProof(args: string[]): { network: Network; delayed: boolean } {
+  if (args.length === 0) return { network: "regtest", delayed: false };
+  if (args.length === 1 && args[0] === "--delayed") return { network: "regtest", delayed: true };
+  if (args.length === 1 && args[0] === "--private-mainnet")
+    return { network: "mainnet", delayed: false };
+  throw Error("Expected one private verification mode");
+}
+
 /** Verify the real browser response and resulting interface use one signed origin. */
 export async function verifyScreen(
   context: BrowserContext,
   origin: string,
   width: number,
   delayed: boolean,
+  network: Network = "regtest",
 ) {
   const page = await context.newPage();
   page.setDefaultTimeout(9000);
@@ -131,10 +147,10 @@ export async function verifyScreen(
   const [response] = await Promise.all([page.waitForResponse(url), page.goto(origin)]);
   assert.equal(response.status(), 200);
   assert.equal(response.headers()["x-stats-source"], "live");
-  const data = parseBundle(await response.json(), Date.now());
+  const data = parseBundle(await response.json(), Date.now(), network);
   assert.equal(ordinaryDelayed(Date.now() - data.generatedAt), delayed);
   if (!delayed) assert.ok(Date.now() - data.generatedAt < 35_000);
-  await inspect(page, width, data, delayed);
+  await inspectDashboard(page, width, data, delayed);
   assert.equal(failed, false);
   await page.close();
   console.log(
@@ -145,9 +161,7 @@ export async function verifyScreen(
 if (import.meta.main) {
   let phase = "access validation";
   try {
-    const args = process.argv.slice(2);
-    const delayed = args[0] === "--delayed";
-    if (args.length !== Number(delayed)) throw Error("Expected optional --delayed");
+    const { network, delayed } = selectProof(process.argv.slice(2));
     const { origin, jar } = parseAccess(JSON.parse(await Bun.stdin.text()));
     phase = "launch";
     const browser = await chromium.launch({ channel: "chrome" });
@@ -162,7 +176,7 @@ if (import.meta.main) {
       await context.addCookies(jar);
       for (const width of [1366, 390]) {
         phase = `${width}px signed view`;
-        await verifyScreen(context, origin, width, delayed);
+        await verifyScreen(context, origin, width, delayed, network);
       }
     } finally {
       await browser.close();
